@@ -1,0 +1,12 @@
+<!-- core/templates/core/edit_item.html -->
+{% extends 'core/base.html' %}
+{% block content %}
+<div class="card">
+    <h2>{{ title }}</h2>
+    <form method="post" style="margin-top:1rem; display:grid; gap:0.7rem;">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <button type="submit" class="btn">Zapisz zmiany</button>
+    </form>
+</div>
+{% endblock %}

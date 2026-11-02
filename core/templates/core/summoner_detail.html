@@ -1,0 +1,48 @@
+{% extends 'core/base.html' %}
+{% block content %}
+<div class="card">
+    <h1>{{ summoner.name }}<span style="color:var(--text-muted);">#{{ summoner.tagline }}</span></h1>
+    <p style="margin-top:0.4rem;">
+        Ranga Deadlock: <strong>{{ summoner.tier }} ({{ summoner.lp }} MMR)</strong> |
+        Bilans: <strong>{{ summoner.wins }}W / {{ summoner.losses }}L ({{ summoner.winrate }}% WR)</strong>
+    </p>
+    {% if summoner.main_champion %}
+        <p style="margin-top:0.4rem;">Ulubiony bohater: <a href="{% url 'champion_detail' summoner.main_champion.pk %}">{{ summoner.main_champion.name }}</a></p>
+    {% endif %}
+    <div style="margin-top:0.8rem; padding:0.75rem; background:#141518; border-radius:6px;">
+        <strong>Historia i statystyki meczowe (4 linie The Cursed Apple):</strong>
+        <p>{{ summoner.recent_matches_summary }}</p>
+    </div>
+</div>
+
+<div class="card">
+    <h3>Komentarze na profilu gracza ({{ comments.count }})</h3>
+    {% for comment in comments %}
+        <div style="background:#141518; padding:0.75rem; border-radius:6px; margin-top:0.6rem;">
+            <div style="display:flex; justify-content:space-between; font-size:0.85rem; color:var(--text-muted);">
+                <span><strong>{{ comment.author.username }}</strong> | {{ comment.created_at|date:"Y-m-d H:i" }}</span>
+                {% if user == comment.author or user.is_staff %}
+                    <div>
+                        <a href="{% url 'edit_comment' comment.pk %}">Edytuj</a> |
+                        <form method="post" action="{% url 'delete_comment' comment.pk %}" style="display:inline;">
+                            {% csrf_token %}
+                            <button type="submit" style="background:none;border:none;color:#e74c3c;cursor:pointer;">Usuń</button>
+                        </form>
+                    </div>
+                {% endif %}
+            </div>
+            <p style="margin-top:0.4rem;">{{ comment.content }}</p>
+        </div>
+    {% empty %}
+        <p style="color:var(--text-muted); margin-top:0.5rem;">Brak komentarzy na profilu tego gracza.</p>
+    {% endfor %}
+
+    {% if user.is_authenticated %}
+        <form method="post" style="margin-top:1rem;">
+            {% csrf_token %}
+            {{ form.content }}
+            <button type="submit" class="btn" style="margin-top:0.5rem;">Dodaj komentarz</button>
+        </form>
+    {% endif %}
+</div>
+{% endblock %}

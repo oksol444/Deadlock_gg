@@ -1,0 +1,42 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DEADLOCK.GG Localhost Prototype - BSiAW</title>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body>
+    <nav class="navbar">
+        <a href="{% url 'index' %}" class="brand">DEADLOCK<span>.GG</span></a>
+        <div class="nav-links">
+            <a href="{% url 'index' %}">Ranking Bohaterów & Graczy</a>
+            <a href="{% url 'forum_list' %}">Forum Taktyczne</a>
+            {% if user.is_authenticated %}
+                {% if user.is_staff %}
+                    <a href="/admin/" class="btn btn-outline">Panel Admina (/admin/)</a>
+                {% endif %}
+                <span>Zalogowany: <strong>{{ user.username }}</strong></span>
+                <form method="post" action="{% url 'logout' %}" style="display:inline;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-outline">Wyloguj</button>
+                </form>
+            {% else %}
+                <span class="role-tag">Tryb: Gość</span>
+                <a href="{% url 'login' %}" class="btn btn-outline">Logowanie</a>
+                <a href="{% url 'register' %}" class="btn">Rejestracja</a>
+            {% endif %}
+        </div>
+    </nav>
+
+    <main class="container">
+        {% if messages %}
+            {% for message in messages %}
+                <div class="alert">{{ message }}</div>
+            {% endfor %}
+        {% endif %}
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

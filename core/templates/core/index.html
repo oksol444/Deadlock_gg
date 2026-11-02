@@ -1,0 +1,93 @@
+{% extends 'core/base.html' %}
+{% block content %}
+<div class="card">
+    <h2>Wyszukiwarka Bohaterów i Graczy Deadlock (The Cursed Apple)</h2>
+    <p style="color: var(--text-muted); margin-bottom: 0.8rem;">
+        Wpisz nazwę bohatera (np. Abrams, Seven, Haze) lub dokładny nick gracza (np. MikaelS, Shroud):
+    </p>
+    <form method="get" action="{% url 'index' %}" class="search-bar">
+        <input type="text" name="q" value="{{ query }}" placeholder="Szukaj bohatera Deadlocka lub gracza...">
+        <button type="submit" class="btn">Szukaj</button>
+        {% if query or selected_role or selected_wr %}
+            <a href="{% url 'index' %}" class="btn btn-outline">Resetuj</a>
+        {% endif %}
+    </form>
+
+    <div style="font-size: 0.9rem; color: var(--text-muted);">
+        Przykładowe profile graczy (Eternus / Ascendant):
+        {% for s in summoners %}
+            <a href="{% url 'summoner_detail' s.pk %}" style="margin-right: 0.8rem;">
+                {{ s.name }}#{{ s.tagline }} ({{ s.tier }})
+            </a>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="card">
+    <h2 style="margin-bottom: 1rem;">Ranking i Statystyki Bohaterów Deadlock ({{ champions.count }} postaci)</h2>
+
+    <div class="filter-group">
+        <strong>Rola taktyczna (5 ról):</strong>
+        <a href="?q={{ query }}&wr={{ selected_wr }}" class="btn btn-outline {% if not selected_role %}active{% endif %}">Wszystkie</a>
+        {% for code, label in roles %}
+            <a href="?role={{ code }}&wr={{ selected_wr }}&q={{ query }}"
+               class="btn btn-outline {% if selected_role == code %}active{% endif %}">{{ label }}</a>
+        {% endfor %}
+    </div>
+
+    <div class="filter-group">
+        <strong>Kategoria wydajnościowa (WR%):</strong>
+        <a href="?role={{ selected_role }}&q={{ query }}" class="btn btn-outline {% if not selected_wr %}active{% endif %}">Wszystkie WR%</a>
+        <a href="?role={{ selected_role }}&wr=gt55&q={{ query }}" class="btn btn-outline {% if selected_wr == 'gt55' %}active{% endif %}">&gt; 55% WR (S-Tier)</a>
+        <a href="?role={{ selected_role }}&wr=45to54&q={{ query }}" class="btn btn-outline {% if selected_wr == '45to54' %}active{% endif %}">45% – 54% WR</a>
+        <a href="?role={{ selected_role }}&wr=lt45&q={{ query }}" class="btn btn-outline {% if selected_wr == 'lt45' %}active{% endif %}">&lt; 45% WR</a>
+    </div>
+
+    <table class="champ-table">
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>Bohater</th>
+                <th>Rola</th>
+                <th>Winrate (WR%)</th>
+                <th>Pickrate</th>
+                <th>Banrate</th>
+                <th>Buildy (Curiosity Shop)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for champ in champions %}
+            <tr>
+                <td>{{ forloop.counter }}</td>
+                <td>
+                    <div class="champ-cell">
+                        <img src="{{ champ.icon_url }}" alt="{{ champ.name }}" class="champ-icon">
+                        <div>
+                            <a href="{% url 'champion_detail' champ.pk %}"><strong>{{ champ.name }}</strong></a>
+                            <div style="font-size: 0.8rem; color: var(--text-muted);">{{ champ.title }}</div>
+                        </div>
+                    </div>
+                </td>
+                <td><span class="role-tag">{{ champ.get_role_display }}</span></td>
+                <td>
+                    {% if champ.wr_category == 'HIGH' %}
+                        <span class="badge-wr-high">{{ champ.winrate }}% (Meta)</span>
+                    {% elif champ.wr_category == 'MEDIUM' %}
+                        <span class="badge-wr-mid">{{ champ.winrate }}%</span>
+                    {% else %}
+                        <span class="badge-wr-low">{{ champ.winrate }}%</span>
+                    {% endif %}
+                </td>
+                <td>{{ champ.pickrate }}%</td>
+                <td>{{ champ.banrate }}%</td>
+                <td><a href="{% url 'champion_detail' champ.pk %}" class="btn btn-outline">Zobacz Buildy</a></td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="7">Brak bohaterów spełniających wybrane filtry.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

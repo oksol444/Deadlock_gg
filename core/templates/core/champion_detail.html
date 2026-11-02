@@ -1,0 +1,81 @@
+{% extends 'core/base.html' %}
+{% block content %}
+<div class="card">
+    <div class="champ-cell">
+        <img src="{{ champion.icon_url }}" alt="{{ champion.name }}" style="width:72px;height:72px;border-radius:8px;">
+        <div>
+            <h1>{{ champion.name }} <span class="role-tag">{{ champion.get_role_display }}</span></h1>
+            <p style="color: var(--text-muted);">{{ champion.title }}</p>
+            <p style="margin-top: 0.4rem;">
+                Winrate: <strong>{{ champion.winrate }}%</strong> |
+                Pickrate: <strong>{{ champion.pickrate }}%</strong> |
+                Banrate: <strong>{{ champion.banrate }}%</strong>
+            </p>
+        </div>
+    </div>
+</div>
+
+{% for build in builds %}
+<div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.8rem;">
+        <h3>Sugerowany Build: {{ build.title }}</h3>
+        <span class="badge-wr-high">Skuteczność buildu: {{ build.winrate }}% WR</span>
+    </div>
+    <p style="color: var(--text-muted); margin-bottom: 0.6rem;">Autor: <strong>{{ build.creator_name }}</strong></p>
+
+    <div style="margin: 0.8rem 0;">
+        <strong>Przedmioty z The Curiosity Shop (Weapon / Vitality / Spirit):</strong>
+        <div style="display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center; margin-top: 0.5rem;">
+            {% for item in build.items.all %}
+                <div style="display:flex; align-items:center; background:#141518; padding:0.4rem 0.7rem; border-radius:6px; border:1px solid var(--border-color);">
+                    <img src="{{ item.icon_url }}" alt="{{ item.name }}" class="item-icon">
+                    <div>
+                        <div style="font-weight:600; font-size:0.9rem;">{{ item.name }}</div>
+                        <div style="font-size:0.75rem; color:var(--text-muted);">{{ item.ddragon_item_id }} | {{ item.stats_summary }}</div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <p><strong>Kolejność zakupu za Dusze (Souls):</strong> {{ build.purchase_order }}</p>
+    <p style="margin-top: 0.5rem;"><strong>Sugestie twórcy i taktyka na linii:</strong> {{ build.creator_notes }}</p>
+
+    <hr style="border-color: var(--border-color); margin: 1.2rem 0;">
+    <h4>Komentarze i opinie graczy ({{ build.comments.count }})</h4>
+
+    {% for comment in build.comments.all %}
+        <div style="background:#141518; padding:0.75rem; border-radius:6px; margin-top:0.6rem;">
+            <div style="display:flex; justify-content:space-between; font-size:0.85rem; color:var(--text-muted);">
+                <span>Autor: <strong>{{ comment.author.username }}</strong> | {{ comment.created_at|date:"Y-m-d H:i" }}</span>
+                {% if user == comment.author or user.is_staff %}
+                    <div>
+                        <a href="{% url 'edit_comment' comment.pk %}">Edytuj</a> |
+                        <form method="post" action="{% url 'delete_comment' comment.pk %}" style="display:inline;">
+                            {% csrf_token %}
+                            <button type="submit" style="background:none;border:none;color:#e74c3c;cursor:pointer;">Usuń</button>
+                        </form>
+                    </div>
+                {% endif %}
+            </div>
+            <p style="margin-top:0.4rem;">{{ comment.content }}</p>
+        </div>
+    {% empty %}
+        <p style="color:var(--text-muted); margin-top:0.4rem;">Brak opinii pod tym buildem.</p>
+    {% endfor %}
+
+    {% if user.is_authenticated %}
+        <form method="post" style="margin-top: 1rem;">
+            {% csrf_token %}
+            <input type="hidden" name="build_id" value="{{ build.pk }}">
+            {{ form.content }}
+            <button type="submit" class="btn" style="margin-top:0.5rem;">Dodaj opinię</button>
+        </form>
+    {% else %}
+        <p style="margin-top:0.8rem; color:var(--text-muted);">
+            <a href="{% url 'login' %}">Zaloguj się</a>, aby dodać lub edytować komentarz pod buildem.
+        </p>
+    {% endif %}
+</div>
+{% endfor %}
+{% endblock %}
