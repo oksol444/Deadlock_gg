@@ -1,15 +1,110 @@
-# core/views.py
-from django.shortcuts import render, get_object_or_404, redirect
+from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseForbidden
-from django.contrib import messages
-from .models import Champion, Build, Summoner, Comment, ForumPost, UserProfile
-from .forms import RegisterForm, CommentForm, ForumPostForm
+from django.contrib.contenttypes.models import ContentType
+from django.core.paginator import Paginator
+from django.db.models import Avg, Count, Max, Prefetch, Q
+from django.http import Http404, HttpResponseForbidden
+from django.contrib.auth.views import redirect_to_login
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
 
+from .forms import CommentForm, ForumPostForm, ForumReplyForm, RegisterForm
+from .models import (Build, BuildRating, Champion, Comment, ForumPost, ForumReply,
+                     Reaction, Summoner, UserProfile)
+
+CHAMPIONS_PER_PAGE = 15
+BUILDS_PER_PAGE = 3
+COMMENTS_PER_PAGE = 10
+POSTS_PER_PAGE = 10
+REPLIES_PER_PAGE = 10
+PREVIEW_COMMENTS = 3
+
+# Modele, na które można reagować emoji (nazwa w URL -> model)
+REACTABLE_MODELS = {
+    'comment': Comment,
+    'post': ForumPost,
+    'reply': ForumReply,
+}
+
+
+# ---------------------------------------------------------------------------
+# Pomocnicze
+# ---------------------------------------------------------------------------
+
+def paginate(request, queryset, per_page, param='page'):
+    """Zwraca stronę wyników; nieprawidłowy numer strony -> pierwsza/ostatnia strona."""
+    paginator = Paginator(queryset, per_page)
+    page = paginator.get_page(request.GET.get(param))
+    page.param = param
+    page.elided_range = list(paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1))
+    return page
+
+
+def attach_reactions(objects, user):
+    """Dokleja do obiektów listę `reaction_list` (emoji, liczba, czy zareagowałem) – 2 zapytania łącznie."""
+    objects = list(objects)
+    if not objects:
+        return objects
+    ct = ContentType.objects.get_for_model(objects[0])
+    ids = [o.pk for o in objects]
+    counts = {}
+    for row in (Reaction.objects.filter(content_type=ct, object_id__in=ids)
+                .values('object_id', 'kind').annotate(n=Count('id'))):
+        counts[(row['object_id'], row['kind'])] = row['n']
+    mine = set()
+    if user.is_authenticated:
+        mine = set(Reaction.objects.filter(content_type=ct, object_id__in=ids, user=user)
+                   .values_list('object_id', 'kind'))
+    type_name = next(k for k, m in REACTABLE_MODELS.items() if m is type(objects[0]))
+    for obj in objects:
+        obj.reaction_type = type_name
+        obj.reaction_list = [
+            {
+                'kind': kind,
+                'emoji': emoji,
+                'count': counts.get((obj.pk, kind), 0),
+                'mine': (obj.pk, kind) in mine,
+            }
+            for kind, emoji in Reaction.KIND_CHOICES
+        ]
+    return objects
+
+
+def can_modify(user, obj):
+    return obj.author_id == user.id or user.is_staff
+
+
+def safe_next(request, fallback):
+    target = request.POST.get('next') or request.GET.get('next')
+    if target and url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()},
+                                                   require_https=request.is_secure()):
+        return target
+    return fallback
+
+
+def comment_target_url(comment):
+    if comment.build_id:
+        return reverse('build_detail', args=[comment.build_id])
+    return reverse('summoner_detail', args=[comment.summoner_id])
+
+
+def builds_with_stats(queryset):
+    return queryset.annotate(
+        avg_rating=Avg('ratings__score'),
+        rating_count=Count('ratings', distinct=True),
+        comment_count=Count('comments', distinct=True),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Strona główna, bohaterowie, buildy, gracze
+# ---------------------------------------------------------------------------
 
 def index(request):
-    """Strona główna: Wyszukiwarka graczy i bohaterów Deadlock oraz Ranking i Statystyki."""
+    """Strona główna: wyszukiwarka graczy i bohaterów oraz ranking bohaterów."""
     query = request.GET.get('q', '').strip()
     role_filter = request.GET.get('role', '').upper()
     wr_filter = request.GET.get('wr', '')
@@ -20,13 +115,10 @@ def index(request):
             return redirect('summoner_detail', pk=summoner_match.pk)
 
     champions = Champion.objects.all()
-
     if query:
         champions = champions.filter(name__icontains=query)
-
     if role_filter in dict(Champion.ROLE_CHOICES):
         champions = champions.filter(role=role_filter)
-
     if wr_filter == 'gt55':
         champions = champions.filter(winrate__gt=55.0)
     elif wr_filter == '45to54':
@@ -34,55 +126,113 @@ def index(request):
     elif wr_filter == 'lt45':
         champions = champions.filter(winrate__lt=45.0)
 
-    summoners = Summoner.objects.all()[:6]
+    page = paginate(request, champions, CHAMPIONS_PER_PAGE)
+    last_sync = Champion.objects.aggregate(t=Max('synced_at'))['t']
 
-    context = {
-        'champions': champions,
-        'summoners': summoners,
+    return render(request, 'core/index.html', {
+        'page_obj': page,
+        'champions': page.object_list,
+        'total_champions': page.paginator.count,
+        'summoners': Summoner.objects.select_related('main_champion')[:8],
         'selected_role': role_filter,
         'selected_wr': wr_filter,
         'query': query,
         'roles': Champion.ROLE_CHOICES,
-    }
-    return render(request, 'core/index.html', context)
+        'last_sync': last_sync,
+    })
 
 
 def champion_detail(request, pk):
-    """Profil bohatera Deadlock, sugerowane buildy (kolejność kupna, WR%, sugestie) i komentarze."""
+    """Profil bohatera z buildami (paginacja), ocenami i podglądem najnowszych komentarzy."""
     champion = get_object_or_404(Champion, pk=pk)
-    builds = champion.builds.prefetch_related('items', 'comments__author').all()
+    builds = builds_with_stats(champion.builds.all()).prefetch_related(
+        'items',
+        Prefetch('comments',
+                 queryset=Comment.objects.select_related('author').order_by('-created_at')[:PREVIEW_COMMENTS],
+                 to_attr='latest_comments'),
+    ).order_by('-favorites', '-created_at')
+    page = paginate(request, builds, BUILDS_PER_PAGE)
+    builds_on_page = list(page.object_list)
+
+    my_ratings = {}
+    if request.user.is_authenticated:
+        my_ratings = dict(BuildRating.objects.filter(user=request.user, build__in=builds_on_page)
+                          .values_list('build_id', 'score'))
+    for build in builds_on_page:
+        build.my_rating = my_ratings.get(build.pk)
+        attach_reactions(build.latest_comments, request.user)
+
+    return render(request, 'core/champion_detail.html', {
+        'champion': champion,
+        'builds': builds_on_page,
+        'page_obj': page,
+        'form': CommentForm(),
+        'stars': range(1, 6),
+    })
+
+
+def build_detail(request, pk):
+    """Szczegóły buildu: ocena 1-5, wszystkie komentarze (paginacja) i reakcje."""
+    build = get_object_or_404(builds_with_stats(Build.objects.select_related('champion')), pk=pk)
     form = CommentForm()
 
     if request.method == 'POST':
         if not request.user.is_authenticated:
-            return redirect('login')
-        build_id = request.POST.get('build_id')
-        target_build = get_object_or_404(Build, pk=build_id, champion=champion)
+            return redirect_to_login(request.get_full_path())
         form = CommentForm(request.POST)
         if form.is_valid():
             comment = form.save(commit=False)
             comment.author = request.user
-            comment.build = target_build
+            comment.build = build
             comment.save()
             messages.success(request, "Twój komentarz pod buildem został dodany.")
-            return redirect('champion_detail', pk=champion.pk)
+            return redirect('build_detail', pk=build.pk)
 
-    return render(request, 'core/champion_detail.html', {
-        'champion': champion,
-        'builds': builds,
+    page = paginate(request, build.comments.select_related('author'), COMMENTS_PER_PAGE)
+    comments = attach_reactions(page.object_list, request.user)
+    my_rating = None
+    if request.user.is_authenticated:
+        my_rating = BuildRating.objects.filter(build=build, user=request.user).values_list('score', flat=True).first()
+
+    return render(request, 'core/build_detail.html', {
+        'build': build,
+        'comments': comments,
+        'page_obj': page,
         'form': form,
+        'my_rating': my_rating,
+        'stars': range(1, 6),
     })
 
 
+@login_required
+@require_POST
+def rate_build(request, pk):
+    """Dodaje/zmienia ocenę buildu (1-5). Wartość 0 usuwa ocenę."""
+    build = get_object_or_404(Build, pk=pk)
+    try:
+        score = int(request.POST.get('score', ''))
+    except ValueError:
+        score = -1
+
+    if score == 0:
+        BuildRating.objects.filter(build=build, user=request.user).delete()
+        messages.info(request, "Usunięto Twoją ocenę buildu.")
+    elif 1 <= score <= 5:
+        BuildRating.objects.update_or_create(build=build, user=request.user, defaults={'score': score})
+        messages.success(request, f"Oceniono build na {score}/5 ★.")
+    else:
+        messages.error(request, "Ocena musi być liczbą od 1 do 5.")
+    return redirect(safe_next(request, reverse('build_detail', args=[build.pk])))
+
+
 def summoner_detail(request, pk):
-    """Profil gracza, podgląd statystyk meczowych i komentarze na profilu."""
-    summoner = get_object_or_404(Summoner, pk=pk)
-    comments = summoner.comments.select_related('author').all()
+    """Profil gracza, statystyki meczowe z API i komentarze (paginacja)."""
+    summoner = get_object_or_404(Summoner.objects.select_related('main_champion'), pk=pk)
     form = CommentForm()
 
     if request.method == 'POST':
         if not request.user.is_authenticated:
-            return redirect('login')
+            return redirect_to_login(request.get_full_path())
         form = CommentForm(request.POST)
         if form.is_valid():
             comment = form.save(commit=False)
@@ -92,58 +242,66 @@ def summoner_detail(request, pk):
             messages.success(request, "Dodano komentarz na profilu gracza.")
             return redirect('summoner_detail', pk=summoner.pk)
 
+    page = paginate(request, summoner.comments.select_related('author'), COMMENTS_PER_PAGE)
     return render(request, 'core/summoner_detail.html', {
         'summoner': summoner,
-        'comments': comments,
+        'comments': attach_reactions(page.object_list, request.user),
+        'page_obj': page,
         'form': form,
     })
 
+
+# ---------------------------------------------------------------------------
+# Komentarze
+# ---------------------------------------------------------------------------
 
 @login_required
 def edit_comment(request, pk):
     """Edycja własnego komentarza lub moderacja przez administratora."""
     comment = get_object_or_404(Comment, pk=pk)
-    if comment.author != request.user and not request.user.is_staff:
+    if not can_modify(request.user, comment):
         return HttpResponseForbidden("Brak uprawnień do edycji tego komentarza.")
 
     form = CommentForm(request.POST or None, instance=comment)
     if request.method == 'POST' and form.is_valid():
         form.save()
         messages.success(request, "Komentarz został zaktualizowany.")
-        if comment.build:
-            return redirect('champion_detail', pk=comment.build.champion.pk)
-        return redirect('summoner_detail', pk=comment.summoner.pk)
+        return redirect(comment_target_url(comment))
 
-    return render(request, 'core/edit_item.html', {
-        'form': form,
-        'title': 'Edytuj komentarz'
-    })
+    return render(request, 'core/edit_item.html', {'form': form, 'title': 'Edytuj komentarz'})
 
 
 @login_required
+@require_POST
 def delete_comment(request, pk):
     """Usuwanie własnego komentarza lub moderacja przez administratora."""
     comment = get_object_or_404(Comment, pk=pk)
-    if comment.author != request.user and not request.user.is_staff:
+    if not can_modify(request.user, comment):
         return HttpResponseForbidden("Brak uprawnień do usunięcia tego komentarza.")
+    target = comment_target_url(comment)
+    comment.delete()
+    messages.info(request, "Komentarz został usunięty.")
+    return redirect(safe_next(request, target))
 
-    if request.method == 'POST':
-        redirect_to_champ = comment.build.champion.pk if comment.build else None
-        redirect_to_summoner = comment.summoner.pk if comment.summoner else None
-        comment.delete()
-        messages.info(request, "Komentarz został usunięty.")
-        if redirect_to_champ:
-            return redirect('champion_detail', pk=redirect_to_champ)
-        return redirect('summoner_detail', pk=redirect_to_summoner)
 
-    return redirect('index')
-
+# ---------------------------------------------------------------------------
+# Forum: wątki i odpowiedzi
+# ---------------------------------------------------------------------------
 
 def forum_list(request):
-    """Sekcja dyskusyjna / Forum poświęcone bohaterom i taktykom Deadlock."""
-    posts = ForumPost.objects.select_related('author', 'champion').all()
-    form = ForumPostForm()
+    """Lista wątków forum (paginacja, wyszukiwanie, filtr bohatera) + tworzenie wątku."""
+    query = request.GET.get('q', '').strip()
+    champion_filter = request.GET.get('champion', '')
 
+    posts = (ForumPost.objects.select_related('author', 'champion')
+             .annotate(reply_count=Count('replies'), last_reply_at=Max('replies__created_at'))
+             .order_by('-created_at'))
+    if query:
+        posts = posts.filter(Q(title__icontains=query) | Q(content__icontains=query))
+    if champion_filter.isdigit():
+        posts = posts.filter(champion_id=int(champion_filter))
+
+    form = ForumPostForm()
     if request.method == 'POST':
         if not request.user.is_authenticated:
             return redirect('login')
@@ -153,10 +311,44 @@ def forum_list(request):
             post.author = request.user
             post.save()
             messages.success(request, "Nowy wątek został opublikowany na forum.")
-            return redirect('forum_list')
+            return redirect('forum_detail', pk=post.pk)
 
+    page = paginate(request, posts, POSTS_PER_PAGE)
     return render(request, 'core/forum.html', {
-        'posts': posts,
+        'posts': attach_reactions(page.object_list, request.user),
+        'page_obj': page,
+        'form': form,
+        'query': query,
+        'champion_filter': champion_filter,
+        'champions': Champion.objects.order_by('name').only('id', 'name'),
+    })
+
+
+def forum_detail(request, pk):
+    """Wątek forum z odpowiedziami (paginacja) i formularzem odpowiedzi."""
+    post = get_object_or_404(ForumPost.objects.select_related('author', 'champion'), pk=pk)
+    form = ForumReplyForm()
+
+    if request.method == 'POST':
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        form = ForumReplyForm(request.POST)
+        if form.is_valid():
+            reply = form.save(commit=False)
+            reply.author = request.user
+            reply.post = post
+            reply.save()
+            messages.success(request, "Dodano odpowiedź w wątku.")
+            # przejdź na ostatnią stronę, gdzie jest nowa odpowiedź
+            last_page = Paginator(post.replies.all(), REPLIES_PER_PAGE).num_pages
+            return redirect(f"{reverse('forum_detail', args=[post.pk])}?page={last_page}#reply-{reply.pk}")
+
+    page = paginate(request, post.replies.select_related('author'), REPLIES_PER_PAGE)
+    attach_reactions([post], request.user)
+    return render(request, 'core/forum_detail.html', {
+        'post': post,
+        'replies': attach_reactions(page.object_list, request.user),
+        'page_obj': page,
         'form': form,
     })
 
@@ -165,33 +357,89 @@ def forum_list(request):
 def edit_forum_post(request, pk):
     """Edycja własnego wpisu na forum."""
     post = get_object_or_404(ForumPost, pk=pk)
-    if post.author != request.user and not request.user.is_staff:
+    if not can_modify(request.user, post):
         return HttpResponseForbidden("Brak uprawnień do edycji tego wpisu.")
 
     form = ForumPostForm(request.POST or None, instance=post)
     if request.method == 'POST' and form.is_valid():
         form.save()
         messages.success(request, "Wpis na forum został zaktualizowany.")
-        return redirect('forum_list')
+        return redirect('forum_detail', pk=post.pk)
 
-    return render(request, 'core/edit_item.html', {
-        'form': form,
-        'title': 'Edytuj wpis na forum'
-    })
+    return render(request, 'core/edit_item.html', {'form': form, 'title': 'Edytuj wpis na forum'})
 
 
 @login_required
+@require_POST
 def delete_forum_post(request, pk):
-    """Usuwanie własnego wpisu na forum."""
+    """Usuwanie własnego wpisu na forum (razem z odpowiedziami)."""
     post = get_object_or_404(ForumPost, pk=pk)
-    if post.author != request.user and not request.user.is_staff:
+    if not can_modify(request.user, post):
         return HttpResponseForbidden("Brak uprawnień do usunięcia tego wpisu.")
-
-    if request.method == 'POST':
-        post.delete()
-        messages.info(request, "Wpis na forum został usunięty.")
+    post.delete()
+    messages.info(request, "Wpis na forum został usunięty.")
     return redirect('forum_list')
 
+
+@login_required
+def edit_forum_reply(request, pk):
+    reply = get_object_or_404(ForumReply, pk=pk)
+    if not can_modify(request.user, reply):
+        return HttpResponseForbidden("Brak uprawnień do edycji tej odpowiedzi.")
+
+    form = ForumReplyForm(request.POST or None, instance=reply)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        messages.success(request, "Odpowiedź została zaktualizowana.")
+        return redirect('forum_detail', pk=reply.post_id)
+
+    return render(request, 'core/edit_item.html', {'form': form, 'title': 'Edytuj odpowiedź'})
+
+
+@login_required
+@require_POST
+def delete_forum_reply(request, pk):
+    reply = get_object_or_404(ForumReply, pk=pk)
+    if not can_modify(request.user, reply):
+        return HttpResponseForbidden("Brak uprawnień do usunięcia tej odpowiedzi.")
+    post_id = reply.post_id
+    reply.delete()
+    messages.info(request, "Odpowiedź została usunięta.")
+    return redirect(safe_next(request, reverse('forum_detail', args=[post_id])))
+
+
+# ---------------------------------------------------------------------------
+# Reakcje
+# ---------------------------------------------------------------------------
+
+@login_required
+@require_POST
+def toggle_reaction(request, target, pk, kind):
+    """Dodaje lub cofa reakcję emoji (komentarz / wątek / odpowiedź)."""
+    model = REACTABLE_MODELS.get(target)
+    if model is None or kind not in Reaction.EMOJI:
+        raise Http404("Nieznany typ reakcji.")
+    obj = get_object_or_404(model, pk=pk)
+    ct = ContentType.objects.get_for_model(model)
+
+    reaction, created = Reaction.objects.get_or_create(
+        user=request.user, content_type=ct, object_id=obj.pk, kind=kind,
+    )
+    if not created:
+        reaction.delete()
+
+    if target == 'comment':
+        fallback = comment_target_url(obj)
+    elif target == 'post':
+        fallback = reverse('forum_detail', args=[obj.pk])
+    else:
+        fallback = reverse('forum_detail', args=[obj.post_id])
+    return redirect(safe_next(request, fallback))
+
+
+# ---------------------------------------------------------------------------
+# Rejestracja
+# ---------------------------------------------------------------------------
 
 def register_view(request):
     """Rejestracja nowego konta z hashowaniem PBKDF2 i utworzeniem 14-dniowej sesji."""
@@ -201,7 +449,7 @@ def register_view(request):
     form = RegisterForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         user = form.save()
-        UserProfile.objects.create(user=user)
+        UserProfile.objects.get_or_create(user=user)
         login(request, user)
         messages.success(request, f"Konto {user.username} zostało utworzone. Sesja ważna przez 14 dni.")
         return redirect('index')

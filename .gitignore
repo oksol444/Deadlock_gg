@@ -1,0 +1,22 @@
+# Środowisko wirtualne – każdy tworzy własne (python -m venv venv)
+venv/
+.venv/
+env/
+
+# Pliki generowane przez Pythona
+__pycache__/
+*.py[cod]
+
+# Lokalna baza danych i wgrane pliki (awatary) – odtwarzane przez migrate + seed_data.py
+db.sqlite3
+db.sqlite3-journal
+media/
+
+# Zmienne środowiskowe / sekrety
+.env
+
+# Edytory i system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

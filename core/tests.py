@@ -1,3 +1,365 @@
-from django.test import TestCase
+from datetime import timedelta
+from decimal import Decimal
 
-# Create your tests here.
+from django.contrib.auth.models import User
+from django.contrib.contenttypes.models import ContentType
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from . import sync
+from .models import (Build, BuildRating, Champion, Comment, ForumPost, ForumReply, Item,
+                     LoginAttempt, Reaction, Summoner)
+
+
+class FakeAPI:
+    """Podróbka DeadlockAPI zwracająca dane w formacie api.deadlock-api.com."""
+
+    def heroes(self):
+        return [
+            {'id': 1, 'name': 'Infernus', 'hero_type': 'mystic', 'player_selectable': True,
+             'disabled': False, 'in_development': False, 'tags': ['Arsonist'], 'complexity': 1,
+             'description': {'role': 'Lights up enemies', 'playstyle': 'Burn', 'lore': 'Bar'},
+             'images': {'icon_image_small_webp': 'https://img/inferno.webp'}},
+            {'id': 2, 'name': 'Seven', 'hero_type': 'mystic', 'player_selectable': True,
+             'disabled': False, 'in_development': False, 'description': {}, 'images': {}},
+            {'id': 99, 'name': 'Hidden', 'hero_type': 'brawler', 'player_selectable': True,
+             'disabled': False, 'in_development': True},
+        ]
+
+    def hero_stats(self):
+        return [
+            {'hero_id': 1, 'wins': 60, 'matches': 100, 'total_kills': 700, 'total_deaths': 500, 'total_assists': 900},
+            {'hero_id': 2, 'wins': 40, 'matches': 20, 'total_kills': 0, 'total_deaths': 0, 'total_assists': 0},
+        ]
+
+    def hero_ban_stats(self):
+        return [{'hero_id': 1, 'bans': 5, 'matches': 50}]
+
+    def upgrade_items(self):
+        return [
+            {'id': 10, 'name': 'Extended Magazine', 'item_slot_type': 'weapon', 'item_tier': 1,
+             'cost': 800, 'shopable': True, 'shop_image_webp': 'https://img/mag.webp'},
+            {'id': 11, 'name': 'Extra Health', 'item_slot_type': 'vitality', 'item_tier': 1,
+             'cost': 800, 'shopable': True},
+            {'id': 12, 'name': 'Not In Shop', 'item_slot_type': 'spirit', 'shopable': False},
+        ]
+
+    def hero_builds(self, hero_id, limit=3):
+        return [{
+            'num_favorites': 1234,
+            'hero_build': {
+                'hero_build_id': 500 + hero_id, 'hero_id': hero_id, 'author_account_id': 42,
+                'name': f'Build {hero_id}', 'description': 'Opis',
+                'details': {'mod_categories': [
+                    {'name': 'Early Game', 'mods': [{'ability_id': 10}, {'ability_id': 11}]},
+                    {'name': '', 'mods': [{'ability_id': 999}]},
+                ]},
+            },
+        }]
+
+    def ranks(self):
+        return [{'tier': 11, 'name': 'Eternus', 'images': {'large_subrank5_webp': 'https://img/r.webp'}}]
+
+    def leaderboard(self, region='Europe'):
+        return {'entries': [
+            {'account_name': 'ProPlayer', 'possible_account_ids': [777], 'rank': 1, 'top_hero_ids': [1]},
+            {'account_name': 'NoId', 'possible_account_ids': [], 'rank': 2},
+        ]}
+
+    def player_rank(self, account_id):
+        return {'badge': 115}
+
+    def player_match_history(self, account_id):
+        return [
+            {'hero_id': 1, 'player_team': 0, 'match_result': 0, 'player_kills': 10, 'player_deaths': 2,
+             'player_assists': 5, 'net_worth': 40000, 'match_duration_s': 1800},
+            {'hero_id': 1, 'player_team': 1, 'match_result': 0, 'player_kills': 1, 'player_deaths': 8,
+             'player_assists': 2, 'net_worth': 20000, 'match_duration_s': 1500},
+            {'hero_id': 2, 'player_team': 1, 'match_result': 1},
+        ]
+
+
+def quiet(*_):
+    pass
+
+
+class SyncTests(TestCase):
+    def test_full_sync(self):
+        api = FakeAPI()
+        # lokalny bohater o tej samej nazwie zostaje zaktualizowany, a nie zduplikowany
+        Champion.objects.create(name='Infernus', title='stary', role='OTHER', winrate=1)
+        Champion.objects.create(name='Fathom', title='fikcyjny', role='OTHER', winrate=1)
+
+        sync.sync_heroes(api, log=quiet)
+        sync.sync_items(api, log=quiet)
+        sync.prune_local_data(log=quiet)
+        sync.sync_builds(api, log=quiet)
+        sync.sync_players(api, log=quiet)
+
+        self.assertEqual(Champion.objects.count(), 2)  # Hidden (in_development) i Fathom (lokalny) pominięte
+        inf = Champion.objects.get(hero_id=1)
+        self.assertEqual(inf.title, 'Lights up enemies')
+        self.assertEqual(inf.role, 'MYSTIC')
+        self.assertEqual(inf.winrate, Decimal('60.0'))
+        self.assertEqual(inf.banrate, Decimal('10.0'))
+        self.assertEqual(inf.pickrate, Decimal('100.0'))  # dane testowe są nierealne -> obcięte do 100%
+        self.assertEqual(inf.avg_kills, Decimal('7.0'))
+        self.assertEqual(inf.icon_url, 'https://img/inferno.webp')
+
+        self.assertEqual(Item.objects.count(), 2)
+        build = Build.objects.get(api_build_id=501)
+        self.assertEqual(build.favorites, 1234)
+        self.assertEqual(list(build.items.values_list('name', flat=True).order_by('name')),
+                         ['Extended Magazine', 'Extra Health'])
+        self.assertIn('Early Game: Extended Magazine, Extra Health', build.purchase_order)
+
+        player = Summoner.objects.get(account_id=777)
+        self.assertEqual(player.tier, 'Eternus 5')
+        self.assertEqual((player.wins, player.losses), (2, 1))
+        self.assertEqual(player.main_champion, inf)
+        self.assertEqual(Summoner.objects.count(), 1)
+
+        # ponowna synchronizacja nie duplikuje danych
+        sync.sync_builds(api, log=quiet)
+        sync.sync_players(api, log=quiet)
+        self.assertEqual(Build.objects.count(), 2)
+        self.assertEqual(Summoner.objects.count(), 1)
+
+
+class BaseDataMixin:
+    def setUp(self):
+        self.user = User.objects.create_user('ala', password='Haslo1234!')
+        self.other = User.objects.create_user('ola', password='Haslo1234!')
+        self.champ = Champion.objects.create(name='Haze', title='t', role='ASSASSIN', winrate=50)
+        self.build = Build.objects.create(champion=self.champ, title='B', purchase_order='x')
+        self.post = ForumPost.objects.create(author=self.user, title='Wątek', content='Treść')
+
+
+class ForumReplyTests(BaseDataMixin, TestCase):
+    def test_anonymous_cannot_reply(self):
+        r = self.client.post(reverse('forum_detail', args=[self.post.pk]), {'content': 'hej'})
+        self.assertEqual(r.status_code, 302)
+        self.assertIn(reverse('login'), r['Location'])
+        self.assertEqual(ForumReply.objects.count(), 0)
+
+    def test_reply_and_redirect_to_last_page(self):
+        for i in range(10):
+            ForumReply.objects.create(post=self.post, author=self.user, content=f'r{i}')
+        self.client.force_login(self.other)
+        r = self.client.post(reverse('forum_detail', args=[self.post.pk]), {'content': 'nowa'})
+        reply = ForumReply.objects.get(content='nowa')
+        self.assertTrue(r['Location'].endswith(f'?page=2#reply-{reply.pk}'))
+        page2 = self.client.get(reverse('forum_detail', args=[self.post.pk]) + '?page=2')
+        self.assertContains(page2, 'nowa')
+        self.assertNotContains(page2, '>r0<')
+
+    def test_only_author_or_staff_can_edit_and_delete_reply(self):
+        reply = ForumReply.objects.create(post=self.post, author=self.user, content='moja')
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(reverse('edit_forum_reply', args=[reply.pk]), {'content': 'x'}).status_code, 403)
+        self.assertEqual(self.client.post(reverse('delete_forum_reply', args=[reply.pk])).status_code, 403)
+        self.client.force_login(self.user)
+        self.client.post(reverse('edit_forum_reply', args=[reply.pk]), {'content': 'zmieniona'})
+        reply.refresh_from_db()
+        self.assertEqual(reply.content, 'zmieniona')
+        self.client.post(reverse('delete_forum_reply', args=[reply.pk]))
+        self.assertFalse(ForumReply.objects.exists())
+
+    def test_forum_list_shows_reply_count(self):
+        ForumReply.objects.create(post=self.post, author=self.user, content='a')
+        ForumReply.objects.create(post=self.post, author=self.user, content='b')
+        r = self.client.get(reverse('forum_list'))
+        self.assertEqual(r.context['posts'][0].reply_count, 2)
+
+
+class PaginationTests(BaseDataMixin, TestCase):
+    def test_forum_pagination(self):
+        for i in range(25):
+            ForumPost.objects.create(author=self.user, title=f'T{i}', content='c')
+        r = self.client.get(reverse('forum_list'))
+        self.assertEqual(len(r.context['posts']), 10)
+        self.assertEqual(r.context['page_obj'].paginator.num_pages, 3)
+        r = self.client.get(reverse('forum_list') + '?page=999')  # poza zakresem -> ostatnia
+        self.assertEqual(r.context['page_obj'].number, 3)
+        r = self.client.get(reverse('forum_list') + '?page=abc')  # śmieci -> pierwsza
+        self.assertEqual(r.context['page_obj'].number, 1)
+
+    def test_index_pagination_keeps_filters(self):
+        for i in range(20):
+            Champion.objects.create(name=f'Mystic{i}', title='t', role='MYSTIC', winrate=50)
+        r = self.client.get(reverse('index') + '?role=MYSTIC')
+        self.assertEqual(r.context['total_champions'], 20)
+        self.assertContains(r, 'href="?role=MYSTIC&amp;page=2"')
+
+    def test_build_comments_pagination(self):
+        for i in range(15):
+            Comment.objects.create(author=self.user, build=self.build, content=f'k{i}')
+        r = self.client.get(reverse('build_detail', args=[self.build.pk]) + '?page=2')
+        self.assertEqual(len(r.context['comments']), 5)
+
+
+class RatingTests(BaseDataMixin, TestCase):
+    def test_rate_update_and_remove(self):
+        self.client.force_login(self.user)
+        url = reverse('rate_build', args=[self.build.pk])
+        self.client.post(url, {'score': 4})
+        self.client.post(url, {'score': 2})
+        self.assertEqual(BuildRating.objects.get().score, 2)
+        self.client.force_login(self.other)
+        self.client.post(url, {'score': 5})
+        r = self.client.get(reverse('build_detail', args=[self.build.pk]))
+        self.assertEqual(r.context['build'].avg_rating, 3.5)
+        self.assertEqual(r.context['build'].rating_count, 2)
+        self.client.post(url, {'score': 0})
+        self.assertEqual(BuildRating.objects.count(), 1)
+
+    def test_invalid_score_rejected(self):
+        self.client.force_login(self.user)
+        for bad in (6, -1, 'abc'):
+            self.client.post(reverse('rate_build', args=[self.build.pk]), {'score': bad})
+        self.assertFalse(BuildRating.objects.exists())
+
+    def test_rating_requires_login_and_post(self):
+        url = reverse('rate_build', args=[self.build.pk])
+        self.assertEqual(self.client.post(url, {'score': 3}).status_code, 302)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+    def test_open_redirect_blocked(self):
+        self.client.force_login(self.user)
+        r = self.client.post(reverse('rate_build', args=[self.build.pk]),
+                             {'score': 3, 'next': 'https://evil.example.com/'})
+        self.assertEqual(r['Location'], reverse('build_detail', args=[self.build.pk]))
+
+
+class ReactionTests(BaseDataMixin, TestCase):
+    def test_toggle_reaction(self):
+        self.client.force_login(self.other)
+        url = reverse('toggle_reaction', args=['post', self.post.pk, 'like'])
+        self.client.post(url)
+        self.assertEqual(Reaction.objects.count(), 1)
+        self.client.post(reverse('toggle_reaction', args=['post', self.post.pk, 'love']))
+        self.assertEqual(Reaction.objects.count(), 2)
+        self.client.post(url)  # drugi klik cofa reakcję
+        self.assertEqual(list(Reaction.objects.values_list('kind', flat=True)), ['love'])
+
+    def test_reaction_counts_in_context(self):
+        reply = ForumReply.objects.create(post=self.post, author=self.user, content='x')
+        ct = ContentType.objects.get_for_model(ForumReply)
+        Reaction.objects.create(user=self.user, content_type=ct, object_id=reply.pk, kind='funny')
+        Reaction.objects.create(user=self.other, content_type=ct, object_id=reply.pk, kind='funny')
+        self.client.force_login(self.user)
+        r = self.client.get(reverse('forum_detail', args=[self.post.pk]))
+        funny = next(x for x in r.context['replies'][0].reaction_list if x['kind'] == 'funny')
+        self.assertEqual(funny['count'], 2)
+        self.assertTrue(funny['mine'])
+
+    def test_comment_reaction_and_invalid_kind(self):
+        comment = Comment.objects.create(author=self.user, build=self.build, content='c')
+        self.client.force_login(self.other)
+        r = self.client.post(reverse('toggle_reaction', args=['comment', comment.pk, 'wow']))
+        self.assertEqual(r['Location'], reverse('build_detail', args=[self.build.pk]))
+        self.assertEqual(self.client.post(reverse('toggle_reaction', args=['comment', comment.pk, 'xxx'])).status_code, 404)
+        self.assertEqual(self.client.post(reverse('toggle_reaction', args=['user', 1, 'like'])).status_code, 404)
+
+    def test_anonymous_cannot_react(self):
+        r = self.client.post(reverse('toggle_reaction', args=['post', self.post.pk, 'like']))
+        self.assertEqual(r.status_code, 302)
+        self.assertFalse(Reaction.objects.exists())
+
+
+class PageRenderTests(BaseDataMixin, TestCase):
+    def test_pages_render(self):
+        summoner = Summoner.objects.create(name='P', account_id=1)
+        Comment.objects.create(author=self.user, build=self.build, content='c')
+        self.client.force_login(self.user)
+        for url in (reverse('index'), reverse('champion_detail', args=[self.champ.pk]),
+                    reverse('build_detail', args=[self.build.pk]), reverse('summoner_detail', args=[summoner.pk]),
+                    reverse('forum_list'), reverse('forum_detail', args=[self.post.pk])):
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+
+
+class LoginRateLimitTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('ala', password='Dobre1234!')
+        self.url = reverse('login')
+
+    def attempt(self, password, username='ala', ip='10.0.0.1'):
+        return self.client.post(self.url, {'username': username, 'password': password}, REMOTE_ADDR=ip)
+
+    def test_lockout_after_five_failures_blocks_even_correct_password(self):
+        for _ in range(4):
+            self.attempt('zle')
+        r = self.attempt('zle')
+        self.assertContains(r, 'Zbyt wiele nieudanych prób')
+        r = self.attempt('Dobre1234!')  # poprawne hasło też nie przechodzi w trakcie blokady
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'Zbyt wiele nieudanych prób')
+        self.assertNotIn('_auth_user_id', self.client.session)
+        # próby w trakcie blokady nie są zapisywane (nie wydłużają blokady)
+        self.assertEqual(LoginAttempt.objects.filter(successful=False).count(), 5)
+
+    def test_remaining_attempts_warning(self):
+        self.attempt('zle')
+        r = self.attempt('zle')
+        self.assertContains(r, 'Pozostałe próby: 3')
+
+    def test_lock_expires_after_window(self):
+        for _ in range(5):
+            self.attempt('zle')
+        LoginAttempt.objects.update(created_at=timezone.now() - timedelta(minutes=16))
+        r = self.attempt('Dobre1234!')
+        self.assertEqual(r.status_code, 302)
+        self.assertIn('_auth_user_id', self.client.session)
+
+    def test_success_resets_counter(self):
+        for _ in range(4):
+            self.attempt('zle')
+        self.assertEqual(self.attempt('Dobre1234!').status_code, 302)
+        self.client.logout()
+        self.assertFalse(LoginAttempt.objects.filter(successful=False).exists())
+        r = self.attempt('zle')  # licznik liczy od nowa -> zwykły błąd, bez ostrzeżenia o próbach
+        self.assertContains(r, 'errorlist')
+        self.assertNotContains(r, 'Pozostałe próby')
+        self.assertEqual(LoginAttempt.objects.filter(successful=False).count(), 1)
+
+    def test_lock_is_case_insensitive_and_works_for_unknown_users(self):
+        for name in ('ALA', 'Ala', 'ala', ' ala ', 'aLa'):
+            self.attempt('zle', username=name)
+        self.assertContains(self.attempt('Dobre1234!'), 'Zbyt wiele')
+        for _ in range(5):
+            self.attempt('x', username='nie_istnieje')
+        self.assertContains(self.attempt('x', username='nie_istnieje'), 'Zbyt wiele')
+
+    def test_ip_limit_across_many_usernames(self):
+        for i in range(20):
+            self.attempt('zle', username=f'konto{i}', ip='10.9.9.9')
+        # z tego IP zablokowane nawet poprawne dane innego konta
+        self.assertContains(self.attempt('Dobre1234!', ip='10.9.9.9'), 'Zbyt wiele')
+        # z innego IP logowanie działa
+        self.assertEqual(self.attempt('Dobre1234!', ip='10.1.1.1').status_code, 302)
+
+    def test_empty_password_not_recorded(self):
+        self.attempt('')
+        self.assertFalse(LoginAttempt.objects.exists())
+
+    def test_admin_login_is_limited(self):
+        User.objects.create_superuser('boss', password='Admin1234!')
+        url = reverse('admin:login')
+        for _ in range(5):
+            self.client.post(url, {'username': 'boss', 'password': 'zle'}, REMOTE_ADDR='10.0.0.2')
+        r = self.client.post(url, {'username': 'boss', 'password': 'Admin1234!'}, REMOTE_ADDR='10.0.0.2')
+        self.assertContains(r, 'Zbyt wiele nieudanych prób')
+
+    def test_admin_unlock_action(self):
+        for _ in range(5):
+            self.attempt('zle')
+        User.objects.create_superuser('boss', password='Admin1234!')
+        self.client.force_login(User.objects.get(username='boss'))
+        self.client.post(reverse('admin:core_loginattempt_changelist'), {
+            'action': 'unlock_selected',
+            '_selected_action': list(LoginAttempt.objects.values_list('pk', flat=True)),
+        })
+        self.client.logout()
+        self.assertEqual(self.attempt('Dobre1234!').status_code, 302)

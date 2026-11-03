@@ -1,0 +1,17 @@
+<div class="comment" id="comment-{{ comment.pk }}">
+    <div class="comment-meta">
+        <span><strong>{{ comment.author.username }}</strong> | {{ comment.created_at|date:"Y-m-d H:i" }}{% if comment.updated_at|date:"YmdHi" != comment.created_at|date:"YmdHi" %} <em>(edytowano)</em>{% endif %}</span>
+        {% if user == comment.author or user.is_staff %}
+            <div>
+                <a href="{% url 'edit_comment' comment.pk %}">Edytuj</a> |
+                <form method="post" action="{% url 'delete_comment' comment.pk %}" class="inline-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" class="link-danger">Usuń</button>
+                </form>
+            </div>
+        {% endif %}
+    </div>
+    <p class="comment-body">{{ comment.content|linebreaksbr }}</p>
+    {% include 'core/_reactions.html' with obj=comment %}
+</div>

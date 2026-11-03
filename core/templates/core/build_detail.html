@@ -1,0 +1,55 @@
+{% extends 'core/base.html' %}
+{% block content %}
+<p style="margin-bottom:0.8rem;"><a href="{% url 'champion_detail' build.champion.pk %}">&laquo; {{ build.champion.name }} – wszystkie buildy</a></p>
+
+<div class="card">
+    <div class="champ-cell">
+        <img src="{{ build.champion.icon_url }}" alt="{{ build.champion.name }}" class="champ-icon">
+        <div>
+            <h2>{{ build.title }}</h2>
+            <p class="muted small">{{ build.champion.name }} | Autor: <strong>{{ build.creator_name }}</strong>{% if build.favorites %} | ❤ {{ build.favorites }} ulubionych w grze{% endif %}{% if build.api_build_id %} | ID buildu w grze: {{ build.api_build_id }}{% endif %}</p>
+        </div>
+    </div>
+
+    {% include 'core/_rating_form.html' %}
+
+    <div class="item-grid" style="margin-top:1rem;">
+        {% for item in build.items.all %}
+            <div class="item-chip item-{{ item.slot_type|lower }}" title="{{ item.stats_summary }}">
+                <img src="{{ item.icon_url }}" alt="{{ item.name }}" class="item-icon" loading="lazy">
+                <div>
+                    <div style="font-weight:600; font-size:0.9rem;">{{ item.name }}</div>
+                    <div class="muted" style="font-size:0.75rem;">{{ item.get_slot_type_display }} T{{ item.tier }} | {{ item.cost }} Souls</div>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+
+    <p style="margin-top:1rem;"><strong>Kolejność zakupu:</strong> {{ build.purchase_order }}</p>
+    {% if build.creator_notes %}
+        <p style="margin-top:0.6rem;"><strong>Opis twórcy:</strong><br>{{ build.creator_notes|linebreaksbr }}</p>
+    {% endif %}
+</div>
+
+<div class="card" id="comments">
+    <h3>Komentarze i opinie graczy ({{ page_obj.paginator.count }})</h3>
+    {% for comment in comments %}
+        {% include 'core/_comment.html' %}
+    {% empty %}
+        <p class="muted" style="margin-top:0.4rem;">Brak opinii pod tym buildem.</p>
+    {% endfor %}
+
+    {% include 'core/_pagination.html' with anchor='#comments' %}
+
+    {% if user.is_authenticated %}
+        <form method="post" style="margin-top: 1rem;">
+            {% csrf_token %}
+            {{ form.content.errors }}
+            {{ form.content }}
+            <button type="submit" class="btn" style="margin-top:0.5rem;">Dodaj opinię</button>
+        </form>
+    {% else %}
+        <p class="muted" style="margin-top:0.8rem;"><a href="{% url 'login' %}?next={{ request.path|urlencode }}">Zaloguj się</a>, aby ocenić build i dodać komentarz.</p>
+    {% endif %}
+</div>
+{% endblock %}
