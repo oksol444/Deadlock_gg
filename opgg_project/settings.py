@@ -1,5 +1,6 @@
 # opgg_project/settings.py
 from pathlib import Path
+import core.password_validator
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -63,6 +64,7 @@ PASSWORD_HASHERS = [
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
+    {'NAME': 'core.password_validator.DigitAndSpecialCharValidator'},
 ]
 
 # Sesja Django ważna przez 14 dni
