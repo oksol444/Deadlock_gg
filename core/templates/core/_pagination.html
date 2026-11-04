@@ -1,0 +1,27 @@
+{% load core_extras %}
+{% if page_obj.paginator.num_pages > 1 %}
+<nav class="pagination" aria-label="Paginacja">
+    {% if page_obj.has_previous %}
+        <a class="page-link" href="{% page_url page_obj.param page_obj.previous_page_number %}{{ anchor }}" rel="prev">&laquo; Poprzednia</a>
+    {% else %}
+        <span class="page-link disabled">&laquo; Poprzednia</span>
+    {% endif %}
+
+    {% for num in page_obj.elided_range %}
+        {% if num == page_obj.paginator.ELLIPSIS %}
+            <span class="page-ellipsis">…</span>
+        {% elif num == page_obj.number %}
+            <span class="page-link current" aria-current="page">{{ num }}</span>
+        {% else %}
+            <a class="page-link" href="{% page_url page_obj.param num %}{{ anchor }}">{{ num }}</a>
+        {% endif %}
+    {% endfor %}
+
+    {% if page_obj.has_next %}
+        <a class="page-link" href="{% page_url page_obj.param page_obj.next_page_number %}{{ anchor }}" rel="next">Następna &raquo;</a>
+    {% else %}
+        <span class="page-link disabled">Następna &raquo;</span>
+    {% endif %}
+    <span class="page-info">Strona {{ page_obj.number }} z {{ page_obj.paginator.num_pages }} · {{ page_obj.paginator.count }} pozycji</span>
+</nav>
+{% endif %}

@@ -2,80 +2,74 @@
 {% block content %}
 <div class="card">
     <div class="champ-cell">
-        <img src="{{ champion.icon_url }}" alt="{{ champion.name }}" style="width:72px;height:72px;border-radius:8px;">
+        <img src="{{ champion.icon_url }}" alt="{{ champion.name }}" style="width:80px;height:80px;border-radius:8px;object-fit:cover;">
         <div>
             <h1>{{ champion.name }} <span class="role-tag">{{ champion.get_role_display }}</span></h1>
-            <p style="color: var(--text-muted);">{{ champion.title }}</p>
+            <p class="muted">{{ champion.title }}</p>
             <p style="margin-top: 0.4rem;">
                 Winrate: <strong>{{ champion.winrate }}%</strong> |
                 Pickrate: <strong>{{ champion.pickrate }}%</strong> |
-                Banrate: <strong>{{ champion.banrate }}%</strong>
+                Banrate: <strong>{{ champion.banrate }}%</strong> |
+                Śr. K/D/A: <strong>{{ champion.kda }}</strong>
             </p>
+            {% if champion.matches %}<p class="muted small">Na podstawie {{ champion.matches }} meczów z ostatnich 30 dni (api.deadlock-api.com).</p>{% endif %}
         </div>
     </div>
+    {% if champion.playstyle %}<p style="margin-top:0.9rem;"><strong>Styl gry:</strong> {{ champion.playstyle }}</p>{% endif %}
+    {% if champion.tags %}<p style="margin-top:0.4rem;" class="muted">Tagi: {{ champion.tags }}</p>{% endif %}
+    {% if champion.lore %}
+        <details style="margin-top:0.6rem;"><summary>Historia bohatera</summary><p style="margin-top:0.4rem;">{{ champion.lore|linebreaksbr }}</p></details>
+    {% endif %}
 </div>
 
-{% for build in builds %}
-<div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.8rem;">
-        <h3>Sugerowany Build: {{ build.title }}</h3>
-        <span class="badge-wr-high">Skuteczność buildu: {{ build.winrate }}% WR</span>
-    </div>
-    <p style="color: var(--text-muted); margin-bottom: 0.6rem;">Autor: <strong>{{ build.creator_name }}</strong></p>
+<h2 style="margin-bottom:0.8rem;">Najpopularniejsze buildy ({{ page_obj.paginator.count }})</h2>
 
+{% for build in builds %}
+<div class="card" id="build-{{ build.pk }}">
+    <div class="thread-head" style="margin-bottom:0.6rem;">
+        <h3><a href="{% url 'build_detail' build.pk %}">{{ build.title }}</a></h3>
+        {% if build.winrate %}<span class="badge-wr-high">WR buildu: {{ build.winrate }}%</span>{% endif %}
+    </div>
+    <p class="muted small">Autor: <strong>{{ build.creator_name }}</strong>{% if build.favorites %} | ❤ {{ build.favorites }} ulubionych w grze{% endif %}</p>
+
+    {% include 'core/_rating_form.html' with my_rating=build.my_rating %}
+
+    {% with items=build.items.all %}
     <div style="margin: 0.8rem 0;">
-        <strong>Przedmioty z The Curiosity Shop (Weapon / Vitality / Spirit):</strong>
-        <div style="display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center; margin-top: 0.5rem;">
-            {% for item in build.items.all %}
-                <div style="display:flex; align-items:center; background:#141518; padding:0.4rem 0.7rem; border-radius:6px; border:1px solid var(--border-color);">
-                    <img src="{{ item.icon_url }}" alt="{{ item.name }}" class="item-icon">
+        <strong>Przedmioty (The Curiosity Shop):</strong>
+        <div class="item-grid">
+            {% for item in items|slice:":12" %}
+                <div class="item-chip item-{{ item.slot_type|lower }}" title="{{ item.stats_summary }}">
+                    <img src="{{ item.icon_url }}" alt="{{ item.name }}" class="item-icon" loading="lazy">
                     <div>
                         <div style="font-weight:600; font-size:0.9rem;">{{ item.name }}</div>
-                        <div style="font-size:0.75rem; color:var(--text-muted);">{{ item.ddragon_item_id }} | {{ item.stats_summary }}</div>
+                        <div class="muted" style="font-size:0.75rem;">{{ item.get_slot_type_display }} | {{ item.cost }} Souls</div>
                     </div>
                 </div>
             {% endfor %}
+            {% if items|length > 12 %}<a href="{% url 'build_detail' build.pk %}" class="muted">+ {{ items|length|add:"-12" }} więcej…</a>{% endif %}
         </div>
     </div>
+    {% endwith %}
 
-    <p><strong>Kolejność zakupu za Dusze (Souls):</strong> {{ build.purchase_order }}</p>
-    <p style="margin-top: 0.5rem;"><strong>Sugestie twórcy i taktyka na linii:</strong> {{ build.creator_notes }}</p>
+    <p><strong>Kolejność zakupu:</strong> {{ build.purchase_order|truncatechars:400 }}</p>
 
-    <hr style="border-color: var(--border-color); margin: 1.2rem 0;">
-    <h4>Komentarze i opinie graczy ({{ build.comments.count }})</h4>
-
-    {% for comment in build.comments.all %}
-        <div style="background:#141518; padding:0.75rem; border-radius:6px; margin-top:0.6rem;">
-            <div style="display:flex; justify-content:space-between; font-size:0.85rem; color:var(--text-muted);">
-                <span>Autor: <strong>{{ comment.author.username }}</strong> | {{ comment.created_at|date:"Y-m-d H:i" }}</span>
-                {% if user == comment.author or user.is_staff %}
-                    <div>
-                        <a href="{% url 'edit_comment' comment.pk %}">Edytuj</a> |
-                        <form method="post" action="{% url 'delete_comment' comment.pk %}" style="display:inline;">
-                            {% csrf_token %}
-                            <button type="submit" style="background:none;border:none;color:#e74c3c;cursor:pointer;">Usuń</button>
-                        </form>
-                    </div>
-                {% endif %}
-            </div>
-            <p style="margin-top:0.4rem;">{{ comment.content }}</p>
-        </div>
+    <hr class="sep">
+    <h4>Komentarze ({{ build.comment_count }})</h4>
+    {% for comment in build.latest_comments %}
+        {% include 'core/_comment.html' %}
     {% empty %}
-        <p style="color:var(--text-muted); margin-top:0.4rem;">Brak opinii pod tym buildem.</p>
+        <p class="muted" style="margin-top:0.4rem;">Brak opinii pod tym buildem.</p>
     {% endfor %}
-
-    {% if user.is_authenticated %}
-        <form method="post" style="margin-top: 1rem;">
-            {% csrf_token %}
-            <input type="hidden" name="build_id" value="{{ build.pk }}">
-            {{ form.content }}
-            <button type="submit" class="btn" style="margin-top:0.5rem;">Dodaj opinię</button>
-        </form>
-    {% else %}
-        <p style="margin-top:0.8rem; color:var(--text-muted);">
-            <a href="{% url 'login' %}">Zaloguj się</a>, aby dodać lub edytować komentarz pod buildem.
-        </p>
-    {% endif %}
+    <p style="margin-top:0.8rem;">
+        <a href="{% url 'build_detail' build.pk %}#comments" class="btn btn-outline">
+            {% if build.comment_count > 3 %}Zobacz wszystkie komentarze ({{ build.comment_count }}){% else %}Szczegóły buildu i dodaj opinię{% endif %} →
+        </a>
+    </p>
 </div>
+{% empty %}
+<div class="card"><p class="muted">Brak buildów. Uruchom <code>python manage.py sync_deadlock</code>, aby pobrać buildy z API.</p></div>
 {% endfor %}
+
+{% include 'core/_pagination.html' %}
 {% endblock %}

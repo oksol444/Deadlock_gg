@@ -3,7 +3,7 @@
 <div class="card">
     <h2>Wyszukiwarka Bohaterów i Graczy Deadlock (The Cursed Apple)</h2>
     <p style="color: var(--text-muted); margin-bottom: 0.8rem;">
-        Wpisz nazwę bohatera (np. Abrams, Seven, Haze) lub dokładny nick gracza (np. MikaelS, Shroud):
+        Wpisz nazwę bohatera (np. Abrams, Seven, Haze) lub dokładny nick gracza z rankingu:
     </p>
     <form method="get" action="{% url 'index' %}" class="search-bar">
         <input type="text" name="q" value="{{ query }}" placeholder="Szukaj bohatera Deadlocka lub gracza...">
@@ -14,20 +14,23 @@
     </form>
 
     <div style="font-size: 0.9rem; color: var(--text-muted);">
-        Przykładowe profile graczy (Eternus / Ascendant):
+        Top gracze z rankingu:
         {% for s in summoners %}
             <a href="{% url 'summoner_detail' s.pk %}" style="margin-right: 0.8rem;">
-                {{ s.name }}#{{ s.tagline }} ({{ s.tier }})
+                {% if s.leaderboard_rank %}#{{ s.leaderboard_rank }} {% endif %}{{ s.name }} ({{ s.tier }})
             </a>
+        {% empty %}
+            brak – uruchom <code>python manage.py sync_deadlock</code>
         {% endfor %}
     </div>
 </div>
 
 <div class="card">
-    <h2 style="margin-bottom: 1rem;">Ranking i Statystyki Bohaterów Deadlock ({{ champions.count }} postaci)</h2>
+    <h2 style="margin-bottom: 1rem;">Ranking i Statystyki Bohaterów Deadlock ({{ total_champions }} postaci)</h2>
+    {% if last_sync %}<p class="muted small" style="margin:-0.6rem 0 1rem;">Statystyki z ostatnich 30 dni – api.deadlock-api.com, aktualizacja: {{ last_sync|date:"Y-m-d H:i" }}</p>{% endif %}
 
     <div class="filter-group">
-        <strong>Rola taktyczna (5 ról):</strong>
+        <strong>Klasa bohatera:</strong>
         <a href="?q={{ query }}&wr={{ selected_wr }}" class="btn btn-outline {% if not selected_role %}active{% endif %}">Wszystkie</a>
         {% for code, label in roles %}
             <a href="?role={{ code }}&wr={{ selected_wr }}&q={{ query }}"
@@ -52,13 +55,14 @@
                 <th>Winrate (WR%)</th>
                 <th>Pickrate</th>
                 <th>Banrate</th>
-                <th>Buildy (Curiosity Shop)</th>
+                <th>Śr. K/D/A</th>
+                <th>Buildy</th>
             </tr>
         </thead>
         <tbody>
             {% for champ in champions %}
             <tr>
-                <td>{{ forloop.counter }}</td>
+                <td>{{ page_obj.start_index|add:forloop.counter0 }}</td>
                 <td>
                     <div class="champ-cell">
                         <img src="{{ champ.icon_url }}" alt="{{ champ.name }}" class="champ-icon">
@@ -80,14 +84,16 @@
                 </td>
                 <td>{{ champ.pickrate }}%</td>
                 <td>{{ champ.banrate }}%</td>
+                <td>{{ champ.kda }}</td>
                 <td><a href="{% url 'champion_detail' champ.pk %}" class="btn btn-outline">Zobacz Buildy</a></td>
             </tr>
             {% empty %}
             <tr>
-                <td colspan="7">Brak bohaterów spełniających wybrane filtry.</td>
+                <td colspan="8">Brak bohaterów spełniających wybrane filtry.</td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
+    {% include 'core/_pagination.html' %}
 </div>
 {% endblock %}

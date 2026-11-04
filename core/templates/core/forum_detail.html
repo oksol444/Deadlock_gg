@@ -1,0 +1,65 @@
+{% extends 'core/base.html' %}
+{% block content %}
+<p style="margin-bottom:0.8rem;"><a href="{% url 'forum_list' %}">&laquo; Wróć do forum</a></p>
+
+<div class="card thread" id="post-{{ post.pk }}">
+    <div class="thread-head">
+        <h2>{{ post.title }} {% if post.champion %}<a href="{% url 'champion_detail' post.champion.pk %}" class="role-tag">{{ post.champion.name }}</a>{% endif %}</h2>
+        {% if user == post.author or user.is_staff %}
+            <div>
+                <a href="{% url 'edit_forum_post' post.pk %}">Edytuj</a> |
+                <form method="post" action="{% url 'delete_forum_post' post.pk %}" class="inline-form">
+                    {% csrf_token %}
+                    <button type="submit" class="link-danger" title="Usuwa wątek razem z odpowiedziami">Usuń</button>
+                </form>
+            </div>
+        {% endif %}
+    </div>
+    <p class="muted small">Autor: <strong>{{ post.author.username }}</strong> | {{ post.created_at|date:"Y-m-d H:i" }}</p>
+    <p style="margin-top:0.8rem;">{{ post.content|linebreaksbr }}</p>
+    {% include 'core/_reactions.html' with obj=post %}
+</div>
+
+<div class="card" id="replies">
+    <h3>Odpowiedzi ({{ page_obj.paginator.count }})</h3>
+
+    {% for reply in replies %}
+        <div class="comment" id="reply-{{ reply.pk }}">
+            <div class="comment-meta">
+                <span>
+                    <strong>{{ reply.author.username }}</strong>{% if reply.author_id == post.author_id %} <span class="role-tag">Autor wątku</span>{% endif %}
+                    | {{ reply.created_at|date:"Y-m-d H:i" }}
+                    | <a href="#reply-{{ reply.pk }}" class="muted">#{{ page_obj.start_index|add:forloop.counter0 }}</a>
+                </span>
+                {% if user == reply.author or user.is_staff %}
+                    <div>
+                        <a href="{% url 'edit_forum_reply' reply.pk %}">Edytuj</a> |
+                        <form method="post" action="{% url 'delete_forum_reply' reply.pk %}" class="inline-form">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <button type="submit" class="link-danger">Usuń</button>
+                        </form>
+                    </div>
+                {% endif %}
+            </div>
+            <p class="comment-body">{{ reply.content|linebreaksbr }}</p>
+            {% include 'core/_reactions.html' with obj=reply %}
+        </div>
+    {% empty %}
+        <p class="muted" style="margin-top:0.5rem;">Nikt jeszcze nie odpowiedział. Bądź pierwszy!</p>
+    {% endfor %}
+
+    {% include 'core/_pagination.html' with anchor='#replies' %}
+
+    {% if user.is_authenticated %}
+        <form method="post" style="margin-top:1rem;">
+            {% csrf_token %}
+            {{ form.content.errors }}
+            {{ form.content }}
+            <button type="submit" class="btn" style="margin-top:0.5rem;">Odpowiedz</button>
+        </form>
+    {% else %}
+        <p class="muted" style="margin-top:1rem;"><a href="{% url 'login' %}?next={{ request.path|urlencode }}">Zaloguj się</a>, aby odpowiedzieć.</p>
+    {% endif %}
+</div>
+{% endblock %}

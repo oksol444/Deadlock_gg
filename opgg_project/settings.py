@@ -80,6 +80,11 @@ STATIC_URL = 'static/'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+# Limit nieudanych prób logowania (core/login_limit.py)
+LOGIN_ATTEMPTS_LIMIT = 5        # na jeden login w oknie czasu
+LOGIN_IP_ATTEMPTS_LIMIT = 20    # z jednego adresu IP (wiele różnych loginów)
+LOGIN_LOCKOUT_MINUTES = 15      # okno i czas blokady
+
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'index'
 LOGOUT_REDIRECT_URL = 'index'

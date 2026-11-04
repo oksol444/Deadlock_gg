@@ -2,37 +2,56 @@
 {% block content %}
 <div class="card">
     <h2>Forum Taktyczne Deadlock – Bohaterowie, Linie i Buildy</h2>
+
+    <form method="get" class="search-bar" style="margin-top:1rem;">
+        <input type="text" name="q" value="{{ query }}" placeholder="Szukaj w wątkach...">
+        <select name="champion" style="max-width:220px;">
+            <option value="">Wszyscy bohaterowie</option>
+            {% for c in champions %}
+                <option value="{{ c.pk }}" {% if champion_filter == c.pk|stringformat:"d" %}selected{% endif %}>{{ c.name }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn">Filtruj</button>
+        {% if query or champion_filter %}<a href="{% url 'forum_list' %}" class="btn btn-outline">Resetuj</a>{% endif %}
+    </form>
+
     {% if user.is_authenticated %}
-        <form method="post" style="margin-top:1rem; display:grid; gap:0.6rem;">
-            {% csrf_token %}
-            {{ form.title }}
-            {{ form.champion }}
-            {{ form.content }}
-            <button type="submit" class="btn">Opublikuj wątek</button>
-        </form>
+        <details {% if form.errors %}open{% endif %}>
+            <summary class="btn btn-outline">+ Nowy wątek</summary>
+            <form method="post" style="margin-top:1rem; display:grid; gap:0.6rem;">
+                {% csrf_token %}
+                {{ form.non_field_errors }}
+                {{ form.title.errors }}{{ form.title }}
+                {{ form.champion }}
+                {{ form.content.errors }}{{ form.content }}
+                <button type="submit" class="btn">Opublikuj wątek</button>
+            </form>
+        </details>
     {% else %}
-        <p style="margin-top:0.5rem; color:var(--text-muted);">
-            <a href="{% url 'login' %}">Zaloguj się</a>, aby tworzyć własne wpisy na forum.
-        </p>
+        <p class="muted"><a href="{% url 'login' %}">Zaloguj się</a>, aby tworzyć własne wątki i odpowiadać.</p>
     {% endif %}
 </div>
 
 {% for post in posts %}
-<div class="card">
-    <div style="display:flex; justify-content:space-between;">
-        <h3>{{ post.title }} {% if post.champion %}<span class="role-tag">{{ post.champion.name }}</span>{% endif %}</h3>
-        {% if user == post.author or user.is_staff %}
-            <div>
-                <a href="{% url 'edit_forum_post' post.pk %}">Edytuj</a> |
-                <form method="post" action="{% url 'delete_forum_post' post.pk %}" style="display:inline;">
-                    {% csrf_token %}
-                    <button type="submit" style="background:none;border:none;color:#e74c3c;cursor:pointer;">Usuń</button>
-                </form>
-            </div>
-        {% endif %}
+<div class="card thread" id="post-{{ post.pk }}">
+    <div class="thread-head">
+        <h3><a href="{% url 'forum_detail' post.pk %}">{{ post.title }}</a>
+            {% if post.champion %}<span class="role-tag">{{ post.champion.name }}</span>{% endif %}</h3>
+        <a href="{% url 'forum_detail' post.pk %}" class="reply-count" title="Odpowiedzi">💬 {{ post.reply_count }}</a>
     </div>
-    <p style="font-size:0.85rem; color:var(--text-muted);">Autor: {{ post.author.username }} | {{ post.created_at|date:"Y-m-d H:i" }}</p>
-    <p style="margin-top:0.6rem;">{{ post.content }}</p>
+    <p class="muted small">
+        Autor: {{ post.author.username }} | {{ post.created_at|date:"Y-m-d H:i" }}
+        {% if post.last_reply_at %} | Ostatnia odpowiedź: {{ post.last_reply_at|date:"Y-m-d H:i" }}{% endif %}
+    </p>
+    <p style="margin-top:0.6rem;">{{ post.content|truncatechars:280 }}</p>
+    <div class="thread-foot">
+        {% include 'core/_reactions.html' with obj=post %}
+        <a href="{% url 'forum_detail' post.pk %}" class="btn btn-outline">Otwórz wątek →</a>
+    </div>
 </div>
+{% empty %}
+<div class="card"><p class="muted">Brak wątków spełniających kryteria.</p></div>
 {% endfor %}
+
+{% include 'core/_pagination.html' %}
 {% endblock %}

@@ -1,20 +1,31 @@
 # core/admin.py
 from django.contrib import admin
-from .models import UserProfile, Champion, Item, Build, Summoner, Comment, ForumPost
+from .login_limit import RateLimitedAdminAuthenticationForm, lock_status, unlock
+from .models import (Build, BuildRating, Champion, Comment, ForumPost, ForumReply, Item,
+                     LoginAttempt, Reaction, Summoner, UserProfile)
+
+# Ten sam limit prób obowiązuje przy logowaniu do /admin/
+admin.site.login_form = RateLimitedAdminAuthenticationForm
 
 
 @admin.register(Champion)
 class ChampionAdmin(admin.ModelAdmin):
-    list_display = ('name', 'role', 'winrate', 'pickrate', 'banrate')
+    list_display = ('name', 'hero_id', 'role', 'winrate', 'pickrate', 'banrate', 'matches', 'synced_at')
     list_filter = ('role',)
     search_fields = ('name', 'title')
 
 
 @admin.register(Build)
 class BuildAdmin(admin.ModelAdmin):
-    list_display = ('title', 'champion', 'creator_name', 'winrate', 'created_at')
+    list_display = ('title', 'champion', 'creator_name', 'favorites', 'api_build_id', 'created_at')
     list_filter = ('champion__role',)
     search_fields = ('title', 'champion__name', 'creator_name')
+
+
+@admin.register(BuildRating)
+class BuildRatingAdmin(admin.ModelAdmin):
+    list_display = ('build', 'user', 'score', 'updated_at')
+    list_filter = ('score',)
 
 
 @admin.register(Comment)
@@ -24,13 +35,65 @@ class CommentAdmin(admin.ModelAdmin):
     list_filter = ('created_at',)
 
 
+class ForumReplyInline(admin.TabularInline):
+    model = ForumReply
+    extra = 0
+
+
 @admin.register(ForumPost)
 class ForumPostAdmin(admin.ModelAdmin):
     list_display = ('title', 'author', 'champion', 'created_at')
     search_fields = ('title', 'content', 'author__username')
     list_filter = ('champion__role', 'created_at')
+    inlines = [ForumReplyInline]
+
+
+@admin.register(ForumReply)
+class ForumReplyAdmin(admin.ModelAdmin):
+    list_display = ('post', 'author', 'created_at')
+    search_fields = ('content', 'author__username')
+
+
+@admin.register(Reaction)
+class ReactionAdmin(admin.ModelAdmin):
+    list_display = ('user', 'kind', 'content_type', 'object_id', 'created_at')
+    list_filter = ('kind', 'content_type')
+
+
+@admin.register(Item)
+class ItemAdmin(admin.ModelAdmin):
+    list_display = ('name', 'slot_type', 'tier', 'cost', 'is_active_item')
+    list_filter = ('slot_type', 'tier')
+    search_fields = ('name',)
+
+
+@admin.register(Summoner)
+class SummonerAdmin(admin.ModelAdmin):
+    list_display = ('name', 'tagline', 'leaderboard_rank', 'tier', 'wins', 'losses', 'main_champion')
+    search_fields = ('name',)
 
 
 admin.site.register(UserProfile)
-admin.site.register(Item)
-admin.site.register(Summoner)
+
+
+@admin.register(LoginAttempt)
+class LoginAttemptAdmin(admin.ModelAdmin):
+    list_display = ('created_at', 'username', 'ip_address', 'successful', 'is_locked')
+    list_filter = ('successful', 'created_at')
+    search_fields = ('username', 'ip_address')
+    readonly_fields = ('username', 'ip_address', 'successful', 'created_at')
+    actions = ['unlock_selected']
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(boolean=True, description="Zablokowany teraz")
+    def is_locked(self, obj):
+        return lock_status(obj.username, obj.ip_address)[0]
+
+    @admin.action(description="Odblokuj wybrane loginy i adresy IP")
+    def unlock_selected(self, request, queryset):
+        removed = 0
+        for username, ip in set(queryset.values_list('username', 'ip_address')):
+            removed += unlock(username=username) + unlock(ip=ip)
+        self.message_user(request, f"Odblokowano. Usunięto {removed} nieudanych prób.")

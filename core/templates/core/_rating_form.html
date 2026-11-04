@@ -1,0 +1,27 @@
+{% load core_extras %}
+{# Wymaga: build (z avg_rating, rating_count), my_rating, stars #}
+<div class="rating">
+    <span class="stars" title="Średnia ocen użytkowników">{{ build.avg_rating|stars }}</span>
+    {% if build.rating_count %}
+        <strong>{{ build.avg_rating|floatformat:1 }}/5</strong>
+        <span class="muted">({{ build.rating_count }} ocen{% if build.rating_count == 1 %}a{% endif %})</span>
+    {% else %}
+        <span class="muted">Brak ocen</span>
+    {% endif %}
+
+    {% if user.is_authenticated %}
+        <form method="post" action="{% url 'rate_build' build.pk %}" class="rate-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <span class="muted">Twoja ocena:</span>
+            {% for s in stars %}
+                <button type="submit" name="score" value="{{ s }}"
+                        class="star-btn{% if my_rating and s <= my_rating %} on{% endif %}"
+                        title="Oceń na {{ s }}/5">★</button>
+            {% endfor %}
+            {% if my_rating %}
+                <button type="submit" name="score" value="0" class="link-danger" title="Usuń ocenę">✕</button>
+            {% endif %}
+        </form>
+    {% endif %}
+</div>
