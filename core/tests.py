@@ -363,3 +363,76 @@ class LoginRateLimitTests(TestCase):
         })
         self.client.logout()
         self.assertEqual(self.attempt('Dobre1234!').status_code, 302)
+
+
+class DeploymentReadinessTests(TestCase):
+    """Elementy potrzebne do działania za load balancerem i w wielu instancjach."""
+
+    def test_health_check_ignores_allowed_hosts(self):
+        # ALB odpytuje instancję po prywatnym IP, którego nie ma w ALLOWED_HOSTS
+        r = self.client.get('/health/', HTTP_HOST='10.0.1.23:8000')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.content, b'ok')
+
+    def test_health_check_reports_database_failure(self):
+        from unittest import mock
+        with mock.patch('core.middleware.connection.cursor', side_effect=Exception('db down')):
+            r = self.client.get('/health/')
+        self.assertEqual(r.status_code, 503)
+
+    def test_client_ip_behind_load_balancer(self):
+        from django.test import RequestFactory, override_settings
+        from .login_limit import client_ip
+        rf = RequestFactory()
+        # klient podrabia nagłówek; ALB dopisuje prawdziwy adres na końcu
+        request = rf.get('/', HTTP_X_FORWARDED_FOR='6.6.6.6, 83.1.2.3', REMOTE_ADDR='10.0.0.5')
+        with override_settings(LOGIN_TRUSTED_PROXIES=1):
+            self.assertEqual(client_ip(request), '83.1.2.3')
+        with override_settings(LOGIN_TRUSTED_PROXIES=0):  # lokalnie bez proxy: nagłówek ignorowany
+            self.assertEqual(client_ip(request), '10.0.0.5')
+
+    def test_login_limit_per_real_client_behind_alb(self):
+        from django.test import override_settings
+        User.objects.create_user('ala', password='Dobre1234!')
+        with override_settings(LOGIN_TRUSTED_PROXIES=1):
+            for i in range(20):  # atakujący z jednego IP sprawdza 20 kont
+                self.client.post(reverse('login'), {'username': f'u{i}', 'password': 'x'},
+                                 REMOTE_ADDR='10.0.0.5', HTTP_X_FORWARDED_FOR='6.6.6.6')
+            # inny użytkownik za tym samym ALB loguje się normalnie
+            r = self.client.post(reverse('login'), {'username': 'ala', 'password': 'Dobre1234!'},
+                                 REMOTE_ADDR='10.0.0.5', HTTP_X_FORWARDED_FOR='83.1.2.3')
+        self.assertEqual(r.status_code, 302)
+
+    def test_uploaded_image_is_shrunk_before_saving(self):
+        import shutil
+        import tempfile
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from PIL import Image
+        from .models import UserProfile
+
+        buffer = BytesIO()
+        Image.new('RGB', (600, 300), 'red').save(buffer, format='PNG')
+        media = tempfile.mkdtemp()
+        try:
+            with override_settings(MEDIA_ROOT=media):
+                user = User.objects.create_user('img', password='x')
+                profile = UserProfile.objects.create(
+                    user=user, avatar=SimpleUploadedFile('a.png', buffer.getvalue(), content_type='image/png'))
+                profile.avatar.open()
+                self.assertEqual(Image.open(profile.avatar).size, (128, 64))
+                profile.avatar.close()
+                profile.save()  # ponowny zapis bez nowego pliku nie przetwarza obrazu
+        finally:
+            shutil.rmtree(media, ignore_errors=True)
+
+    def test_migrate_safe_and_sync_skip_when_fresh(self):
+        from io import StringIO
+        from django.core.management import call_command
+        call_command('migrate_safe', verbosity=0)
+        Champion.objects.create(name='X', title='t', role='OTHER', winrate=50, hero_id=1,
+                                synced_at=timezone.now())
+        out = StringIO()
+        call_command('sync_deadlock', max_age_hours=12, stdout=out)  # nie łączy się z API
+        self.assertIn('pomijam', out.getvalue())

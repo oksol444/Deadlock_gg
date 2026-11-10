@@ -20,3 +20,6 @@ media/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Pliki statyczne generowane przez collectstatic
+staticfiles/

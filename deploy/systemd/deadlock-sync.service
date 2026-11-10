@@ -1,0 +1,10 @@
+[Unit]
+Description=Deadlock.gg - synchronizacja danych z api.deadlock-api.com
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=deadlock
+Group=deadlock
+ExecStart=/opt/deadlock/app/deploy/run.sh sync

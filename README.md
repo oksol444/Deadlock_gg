@@ -45,3 +45,10 @@ użytkowników zostają zachowane, bo rekordy są aktualizowane po identyfikator
   - **Paginacja** – ranking bohaterów, buildy, komentarze, wątki i odpowiedzi; filtry zostają zachowane przy zmianie strony
 
 Testy: `python manage.py test core`
+
+# Wdrożenie na AWS
+
+Instrukcja krok po kroku (ALB + Auto Scaling + Launch Template/AMI + RDS PostgreSQL + S3 + certyfikat ACM + domena):
+[docs/WDROZENIE_AWS.md](docs/WDROZENIE_AWS.md). Pliki wdrożeniowe są w folderze `deploy/`.
+
+Lokalnie nic się nie zmienia: bez zmiennych środowiskowych aplikacja używa SQLite i trybu DEBUG.

@@ -4,9 +4,31 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Avg, Count
+from io import BytesIO
 from urllib.parse import quote
+
+from django.core.files.base import ContentFile
 from PIL import Image
-import os
+
+
+def shrink_uploaded_image(field, max_px):
+    """Zmniejsza NOWO wgrany obraz przed zapisem (Pillow).
+
+    Działa niezależnie od magazynu plików (dysk lokalny lub S3) - nie używa ścieżek na dysku,
+    a plik trafia do magazynu tylko raz, już przeskalowany.
+    """
+    if not field or getattr(field, '_committed', True):
+        return  # brak pliku albo plik już zapisany wcześniej - nic do zrobienia
+    field.seek(0)
+    img = Image.open(field)
+    if img.width <= max_px and img.height <= max_px:
+        field.seek(0)
+        return
+    fmt = img.format or 'PNG'
+    img.thumbnail((max_px, max_px))
+    buffer = BytesIO()
+    img.save(buffer, format=fmt)
+    field.save(field.name, ContentFile(buffer.getvalue()), save=False)
 
 
 class UserProfile(models.Model):
@@ -16,12 +38,8 @@ class UserProfile(models.Model):
     avatar = models.ImageField(upload_to='avatars/', blank=True, null=True)
 
     def save(self, *args, **kwargs):
+        shrink_uploaded_image(self.avatar, 128)
         super().save(*args, **kwargs)
-        if self.avatar and os.path.exists(self.avatar.path):
-            img = Image.open(self.avatar.path)
-            if img.height > 128 or img.width > 128:
-                img.thumbnail((128, 128))
-                img.save(self.avatar.path)
 
     def __str__(self):
         return self.user.username
@@ -122,12 +140,8 @@ class Champion(models.Model):
         return f"{self.avg_kills} / {self.avg_deaths} / {self.avg_assists}"
 
     def save(self, *args, **kwargs):
+        shrink_uploaded_image(self.custom_icon, 120)
         super().save(*args, **kwargs)
-        if self.custom_icon and os.path.exists(self.custom_icon.path):
-            img = Image.open(self.custom_icon.path)
-            if img.height > 120 or img.width > 120:
-                img.thumbnail((120, 120))
-                img.save(self.custom_icon.path)
 
     def __str__(self):
         return f"{self.name} ({self.get_role_display()} - {self.winrate}%)"
