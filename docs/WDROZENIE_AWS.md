@@ -11,6 +11,37 @@ Użytkownik ─HTTPS─► aaa.domena.pl ─► ALB :443 (ACM) ─HTTP:8000─�
 
 Region we wszystkich krokach: **eu-north-1 (Sztokholm)**. Certyfikat ACM **musi** być w tym samym regionie co ALB.
 
+## Wariant automatyczny: Terraform (zalecany)
+
+Całe środowisko z tego przewodnika jest opisane jako kod w folderze [`infra/`](../infra/).
+Wymagania: aktywne konto AWS, `aws login --profile deadlock`, Terraform ≥ 1.6, kod aplikacji z folderem
+`deploy/` na gałęzi podanej w `app_branch`.
+
+```powershell
+cd infra
+copy terraform.tfvars.example terraform.tfvars   # uzupełnij domain_name (i app_branch)
+terraform init
+terraform test                                   # testy logiki, bez konta AWS
+terraform apply                                  # etap 1: ok. 25–30 min (budowa AMI, baza, ALB, ASG)
+```
+**Etap 1** kończy się wypisaniem `dns_records_to_create` – dodaj oba rekordy CNAME w panelu DNS domeny
+(walidacja certyfikatu oraz `aaa` → load balancer). Strona działa już po HTTP pod adresem ALB (`site_url`).
+
+**Etap 2** – w `terraform.tfvars` ustaw `enable_https = true` i ponownie `terraform apply`: Terraform czeka na
+wystawienie certyfikatu ACM, dodaje listener HTTPS:443 i przełącza HTTP:80 na przekierowanie 301.
+
+| Zadanie | Polecenie |
+|---|---|
+| Nowa wersja aplikacji | zmień `app_version` (np. `v2`) → `terraform apply` (nowy AMI, wymiana serwerów bez przerwy) |
+| Konto administratora | Session Manager na serwerze → polecenie z outputu `create_admin_command` |
+| Usunięcie wszystkiego | `terraform destroy` |
+
+Plik `terraform.tfstate` zawiera hasło bazy i `SECRET_KEY` – jest w `.gitignore`, nie udostępniaj go.
+Poniższe kroki ręczne opisują to samo środowisko „na piechotę” (różnica: Terraform tworzy własne VPC
+z prywatnymi podsieciami dla bazy zamiast domyślnego VPC).
+
+---
+
 > Każdy krok kończy się sekcją **✔ Sprawdź** – nie idź dalej, dopóki nie działa.
 
 ---

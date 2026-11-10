@@ -23,3 +23,11 @@ Thumbs.db
 
 # Pliki statyczne generowane przez collectstatic
 staticfiles/
+
+# Terraform: stan zawiera hasla (baza, SECRET_KEY) - nigdy do repozytorium
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/terraform.tfvars
+infra/*.tfplan
+infra/crash.log
