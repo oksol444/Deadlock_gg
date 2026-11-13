@@ -21,6 +21,13 @@ mock_provider "aws" {
 
 mock_provider "random" {}
 
+# Wartosci domyslne testow - niezalezne od lokalnego terraform.tfvars.
+variables {
+  domain_name        = ""
+  enable_https       = false
+  budget_alert_email = ""
+}
+
 run "bez_domeny_samo_http" {
   command = plan
 
@@ -108,5 +115,18 @@ run "skalowanie_i_bezpieczenstwo" {
   assert {
     condition     = aws_vpc_security_group_ingress_rule.db_from_app.from_port == 5432 && aws_vpc_security_group_ingress_rule.db_from_app.cidr_ipv4 == null
     error_message = "Baza ma przyjmowac ruch tylko z Security Group aplikacji."
+  }
+}
+
+run "kod_z_paczki_s3" {
+  command = plan
+
+  assert {
+    condition     = local.bundle_key == "releases/app-${var.app_version}.bundle"
+    error_message = "Zla sciezka paczki z kodem w S3."
+  }
+  assert {
+    condition     = strcontains(aws_instance.builder.user_data, "--aws-sigv4") && !strcontains(aws_instance.builder.user_data, "githubusercontent")
+    error_message = "Instancja budujaca ma pobierac kod z S3 (podpis SigV4), a nie z GitHuba."
   }
 }

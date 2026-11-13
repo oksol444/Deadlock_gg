@@ -36,14 +36,8 @@ variable "enable_https" {
 
 # --- Aplikacja / obraz systemu -----------------------------------------------
 
-variable "app_repo_url" {
-  description = "Repozytorium z kodem aplikacji (publiczne)."
-  type        = string
-  default     = "https://github.com/Endu-12/Deadlock_gg.git"
-}
-
 variable "app_branch" {
-  description = "Galaz, z ktorej budowany jest obraz AMI (musi zawierac folder deploy/)."
+  description = "Lokalna galaz (zatwierdzone zmiany), z ktorej Terraform pakuje kod do obrazu AMI. Musi zawierac folder deploy/."
   type        = string
   default     = "main"
 }

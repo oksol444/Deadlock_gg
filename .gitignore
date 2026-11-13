@@ -31,3 +31,5 @@ infra/*.tfstate.*
 infra/terraform.tfvars
 infra/*.tfplan
 infra/crash.log
+infra/*.bundle
+infra/*.log
