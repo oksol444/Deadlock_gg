@@ -1,12 +1,74 @@
 <!-- core/templates/core/register.html -->
 {% extends 'core/base.html' %}
 {% block content %}
-<div class="card" style="max-width:460px; margin:2rem auto;">
-    <h2>Rejestracja konta (PBKDF2 + CSRF)</h2>
-    <form method="post" style="margin-top:1rem; display:grid; gap:0.8rem;">
+<div class="card auth-card">
+    <h2>Rejestracja konta</h2>
+    <p class="muted small">Po rejestracji wyślemy link potwierdzający na podany adres e-mail. Konto zadziała po jego kliknięciu.</p>
+    <form method="post" class="auth-form">
         {% csrf_token %}
-        {{ form.as_p }}
+        {{ form.non_field_errors }}
+        <div class="field">
+            <label for="{{ form.username.id_for_label }}">Nazwa użytkownika</label>
+            {{ form.username }}
+            {{ form.username.errors }}
+        </div>
+        <div class="field">
+            <label for="{{ form.email.id_for_label }}">Adres e-mail</label>
+            {{ form.email }}
+            {{ form.email.errors }}
+        </div>
+        <div class="field">
+            <label for="{{ form.password1.id_for_label }}">Hasło</label>
+            {{ form.password1 }}
+            {{ form.password1.errors }}
+            <p class="small muted">Hasło musi zawierać:</p>
+            <ul class="pw-rules" id="pw-rules">
+                <li data-rule="length">co najmniej 10 znaków</li>
+                <li data-rule="lower">małą literę</li>
+                <li data-rule="upper">wielką literę</li>
+                <li data-rule="digit">cyfrę</li>
+                <li data-rule="special">znak specjalny (np. ! ? # @ $ %)</li>
+            </ul>
+            <p class="small muted">Nie może też być podobne do loginu ani e-maila, zbyt popularne ani składać się z samych cyfr.</p>
+        </div>
+        <div class="field">
+            <label for="{{ form.password2.id_for_label }}">Powtórz hasło</label>
+            {{ form.password2 }}
+            {{ form.password2.errors }}
+            <p class="small pw-match" id="pw-match" aria-live="polite" hidden></p>
+        </div>
         <button type="submit" class="btn">Utwórz konto</button>
     </form>
+    <p class="muted small" style="margin-top:0.8rem;">Masz już konto? <a href="{% url 'login' %}">Zaloguj się</a></p>
 </div>
+
+<script>
+// Podpowiedzi na żywo. Ostatecznie hasło i tak sprawdza serwer (AUTH_PASSWORD_VALIDATORS).
+(function () {
+    var pw = document.getElementById('{{ form.password1.id_for_label }}');
+    var pw2 = document.getElementById('{{ form.password2.id_for_label }}');
+    var match = document.getElementById('pw-match');
+    if (!pw || !pw2) { return; }
+    var tests = {
+        length: function (v) { return v.length >= 10; },
+        lower: function (v) { return /\p{Ll}/u.test(v); },
+        upper: function (v) { return /\p{Lu}/u.test(v); },
+        digit: function (v) { return /\p{Nd}/u.test(v); },
+        special: function (v) { return /[^\p{L}\p{N}\s]/u.test(v); }
+    };
+    function update() {
+        document.querySelectorAll('#pw-rules li').forEach(function (li) {
+            li.classList.toggle('ok', tests[li.dataset.rule](pw.value));
+        });
+        if (!pw2.value) { match.hidden = true; return; }
+        var same = pw.value === pw2.value;
+        match.hidden = false;
+        match.textContent = same ? 'Hasła są takie same' : 'Hasła się różnią';
+        match.className = 'small pw-match ' + (same ? 'ok' : 'bad');
+    }
+    pw.addEventListener('input', update);
+    pw2.addEventListener('input', update);
+    update();
+})();
+</script>
 {% endblock %}

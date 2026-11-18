@@ -108,10 +108,37 @@ PASSWORD_HASHERS = [
     'django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher',
 ]
 
+# Wymagania haseł (rejestracja, zmiana hasła, createsuperuser). Lista jest też pokazana
+# na stronie rejestracji - przy zmianie zaktualizuj core/templates/core/register.html.
 AUTH_PASSWORD_VALIDATORS = [
-    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},  # nie jak login/e-mail
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+     'OPTIONS': {'min_length': 10}},
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},   # 20 000 popularnych haseł
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},  # nie same cyfry
+    {'NAME': 'core.validators.PasswordComplexityValidator'},  # mała i wielka litera, cyfra, znak specjalny
 ]
+
+# ---------------------------------------------------------------------------
+# E-mail (link aktywacyjny przy rejestracji).
+# Lokalnie: wiadomości wypisywane w terminalu runservera (link da się skopiować).
+# Na serwerze: SMTP z parametrów EMAIL_* w SSM (np. Amazon SES albo Gmail z hasłem aplikacji).
+# ---------------------------------------------------------------------------
+EMAIL_HOST = env('EMAIL_HOST', '')
+EMAIL_BACKEND = env('DJANGO_EMAIL_BACKEND',
+                    'django.core.mail.backends.smtp.EmailBackend' if EMAIL_HOST
+                    else 'django.core.mail.backends.console.EmailBackend')
+EMAIL_PORT = int(env('EMAIL_PORT', '587'))
+EMAIL_HOST_USER = env('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = env('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = env_bool('EMAIL_USE_TLS', True)   # STARTTLS - hasło i treść szyfrowane w drodze
+EMAIL_TIMEOUT = 10
+DEFAULT_FROM_EMAIL = env('DJANGO_DEFAULT_FROM_EMAIL', 'Deadlock.gg <no-reply@localhost>')
+PASSWORD_RESET_TIMEOUT = 3 * 24 * 3600  # ważność linku aktywacyjnego: 3 dni
+
+# Zdjęcia na forum
+FORUM_IMAGE_MAX_MB = 5
+FORUM_IMAGE_MAX_MEGAPIXELS = 40
 
 # Sesja Django ważna przez 14 dni
 SESSION_COOKIE_AGE = 1209600

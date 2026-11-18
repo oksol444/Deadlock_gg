@@ -71,3 +71,41 @@ resource "aws_lb_listener" "https" {
     target_group_arn = aws_lb_target_group.app.arn
   }
 }
+
+# --- Przekierowanie dodatkowych nazw na glowny adres --------------------------------------
+# HTTP:80 i tak przekierowuje na HTTPS tej samej nazwy; tu HTTPS lashdiff.me / www -> aaa.
+
+resource "aws_lb_listener_certificate" "redirect" {
+  count = local.redirects_active ? 1 : 0
+
+  listener_arn    = aws_lb_listener.https[0].arn
+  certificate_arn = aws_acm_certificate_validation.redirect[0].certificate_arn # ALB wybiera certyfikat po nazwie (SNI)
+}
+
+resource "aws_lb_listener_rule" "redirect" {
+  count = local.redirects_active ? 1 : 0
+
+  listener_arn = aws_lb_listener.https[0].arn
+  priority     = 10
+
+  condition {
+    host_header {
+      values = var.redirect_domains
+    }
+  }
+
+  action {
+    type = "redirect"
+
+    redirect {
+      host        = var.domain_name
+      path        = "/#{path}"
+      query       = "#{query}"
+      protocol    = "HTTPS"
+      port        = "443"
+      status_code = "HTTP_301"
+    }
+  }
+
+  depends_on = [aws_lb_listener_certificate.redirect]
+}

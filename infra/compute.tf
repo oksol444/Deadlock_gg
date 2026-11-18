@@ -93,6 +93,7 @@ resource "aws_autoscaling_group" "app" {
     aws_ssm_parameter.config,
     aws_ssm_parameter.django_secret_key,
     aws_ssm_parameter.db_password,
+    aws_ssm_parameter.email_password,
     aws_iam_role_policy.app,
     aws_iam_role_policy_attachment.app_ssm_core,
     aws_vpc_security_group_ingress_rule.db_from_app,

@@ -23,6 +23,18 @@ output "dns_records_to_create" {
       typ     = "CNAME"
       wartosc = aws_lb.main.dns_name
     }],
+    local.has_redirects ? [for o in aws_acm_certificate.redirect[0].domain_validation_options : {
+      cel     = "walidacja certyfikatu przekierowania dla ${o.domain_name} (zostaw na stale)"
+      nazwa   = o.resource_record_name
+      typ     = o.resource_record_type
+      wartosc = o.resource_record_value
+    }] : [],
+    [for d in var.redirect_domains : {
+      cel     = "przekierowanie ${d} -> https://${var.domain_name} (nazwa bez subdomeny: rekord ALIAS)"
+      nazwa   = d
+      typ     = length(split(".", d)) == 2 ? "ALIAS" : "CNAME"
+      wartosc = aws_lb.main.dns_name
+    }],
   ) : []
 }
 

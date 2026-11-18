@@ -30,3 +30,29 @@ resource "aws_acm_certificate_validation" "main" {
     create = "30m"
   }
 }
+
+# Osobny certyfikat dla nazw przekierowywanych (np. lashdiff.me, www.lashdiff.me) - dodanie
+# go nie zmienia glownego certyfikatu ani jego rekordu walidacji.
+resource "aws_acm_certificate" "redirect" {
+  count = local.has_redirects ? 1 : 0
+
+  domain_name               = var.redirect_domains[0]
+  subject_alternative_names = slice(var.redirect_domains, 1, length(var.redirect_domains))
+  validation_method         = "DNS"
+
+  tags = { Name = "${local.name}-redirect" }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_acm_certificate_validation" "redirect" {
+  count = local.redirects_active ? 1 : 0
+
+  certificate_arn = aws_acm_certificate.redirect[0].arn
+
+  timeouts {
+    create = "30m"
+  }
+}

@@ -436,3 +436,175 @@ class DeploymentReadinessTests(TestCase):
         out = StringIO()
         call_command('sync_deadlock', max_age_hours=12, stdout=out)  # nie łączy się z API
         self.assertIn('pomijam', out.getvalue())
+
+
+# ---------------------------------------------------------------------------
+# Hasła, potwierdzenie e-maila, zdjęcia na forum
+# ---------------------------------------------------------------------------
+
+import os
+import re
+import shutil
+import tempfile
+from io import BytesIO
+
+from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from PIL import Image
+
+from .models import UserProfile
+
+STRONG = 'Mocne#Haslo42'
+
+
+def register(client, username='nowy', email='nowy@example.com', password=STRONG):
+    return client.post(reverse('register'), {
+        'username': username, 'email': email, 'password1': password, 'password2': password,
+    })
+
+
+class PasswordRequirementTests(TestCase):
+    def assert_rejected(self, password, fragment):
+        r = register(self.client, password=password)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, fragment)
+        self.assertFalse(User.objects.filter(username='nowy').exists())
+
+    def test_weak_passwords_rejected(self):
+        self.assert_rejected('Kr#tkie1', 'co najmniej 10')
+        self.assert_rejected('mocne#haslo42', 'wielką literę')
+        self.assert_rejected('MOCNE#HASLO42', 'małą literę')
+        self.assert_rejected('Mocne#Haslo', 'cyfrę')
+        self.assert_rejected('MocneHaslo42', 'znak specjalny')
+
+    def test_strong_password_accepted_and_requirements_shown(self):
+        page = self.client.get(reverse('register'))
+        self.assertContains(page, 'co najmniej 10 znaków')
+        r = register(self.client)
+        self.assertRedirects(r, reverse('activation_sent'))
+
+    def test_duplicate_email_rejected(self):
+        User.objects.create_user('ktos', email='Nowy@Example.com', password=STRONG)
+        r = register(self.client)
+        self.assertContains(r, 'Konto z tym adresem e-mail już istnieje.')
+
+
+class EmailConfirmationTests(TestCase):
+    def activation_link(self):
+        self.assertEqual(len(mail.outbox), 1)
+        return re.search(r'https?://\S+', mail.outbox[0].body).group(0)
+
+    def test_registration_creates_inactive_account_and_sends_link(self):
+        register(self.client)
+        user = User.objects.get(username='nowy')
+        self.assertFalse(user.is_active)
+        self.assertFalse(user.profile.email_confirmed)
+        self.assertEqual(mail.outbox[0].to, ['nowy@example.com'])
+        self.assertIn('/activate/', self.activation_link())
+
+    def test_cannot_log_in_before_activation(self):
+        register(self.client)
+        r = self.client.post(reverse('login'), {'username': 'nowy', 'password': STRONG})
+        self.assertContains(r, 'nie zostało jeszcze aktywowane')
+        # złe hasło: zwykły komunikat, bez informacji o stanie konta
+        r = self.client.post(reverse('login'), {'username': 'nowy', 'password': 'Zle#Haslo123'})
+        self.assertNotContains(r, 'aktywowane')
+
+    def test_activation_link_activates_once(self):
+        register(self.client)
+        link = self.activation_link()
+        r = self.client.get(link)
+        self.assertRedirects(r, reverse('login'))
+        user = User.objects.get(username='nowy')
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.profile.email_confirmed)
+        r = self.client.post(reverse('login'), {'username': 'nowy', 'password': STRONG})
+        self.assertEqual(r.status_code, 302)
+        # drugi klik: konto już aktywne, nic się nie zmienia
+        self.client.logout()
+        r = self.client.get(link, follow=True)
+        self.assertContains(r, 'już aktywne')
+
+    def test_invalid_token_rejected(self):
+        register(self.client)
+        link = self.activation_link()
+        r = self.client.get(link.rstrip('/')[:-3] + 'abc/')
+        self.assertRedirects(r, reverse('resend_activation'))
+        self.assertFalse(User.objects.get(username='nowy').is_active)
+
+    def test_resend_only_for_unconfirmed_accounts(self):
+        register(self.client)
+        mail.outbox.clear()
+        r = self.client.post(reverse('resend_activation'), {'email': 'NOWY@example.com'})
+        self.assertRedirects(r, reverse('activation_sent'))
+        self.assertEqual(len(mail.outbox), 1)
+        # konto zablokowane przez administratora nie może się samo odblokować linkiem
+        blocked = User.objects.create_user('zablokowany', email='blok@example.com', password=STRONG,
+                                           is_active=False)
+        UserProfile.objects.create(user=blocked, email_confirmed=True)
+        mail.outbox.clear()
+        self.client.cookies.clear()  # nowa sesja - bez limitu 60 s
+        self.client.post(reverse('resend_activation'), {'email': 'blok@example.com'})
+        self.assertEqual(len(mail.outbox), 0)
+
+
+def png_bytes(size=(2400, 1200)):
+    buffer = BytesIO()
+    Image.new('RGB', size, 'blue').save(buffer, format='PNG')
+    return buffer.getvalue()
+
+
+class ForumImageTests(BaseDataMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.media = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=self.media)
+        self.override.enable()
+        self.client.force_login(self.user)
+
+    def tearDown(self):
+        self.override.disable()
+        shutil.rmtree(self.media, ignore_errors=True)
+
+    def upload(self, data=None, name='zdjecie.png'):
+        return SimpleUploadedFile(name, data or png_bytes(), content_type='image/png')
+
+    def test_post_with_image_is_resized_and_renamed(self):
+        r = self.client.post(reverse('forum_list'), {
+            'title': 'Ze zdjęciem', 'content': 'Treść', 'image': self.upload()})
+        post = ForumPost.objects.get(title='Ze zdjęciem')
+        self.assertRedirects(r, reverse('forum_detail', args=[post.pk]))
+        self.assertTrue(post.image.name.startswith('forum/'))
+        self.assertNotIn('zdjecie', post.image.name)
+        with Image.open(post.image.path) as img:
+            self.assertEqual(img.size, (1600, 800))
+        self.assertContains(self.client.get(reverse('forum_detail', args=[post.pk])), post.image.url)
+
+    def test_reply_with_image(self):
+        self.client.post(reverse('forum_detail', args=[self.post.pk]),
+                         {'content': 'Odpowiedź', 'image': self.upload(png_bytes((300, 200)))})
+        self.assertTrue(ForumReply.objects.get(content='Odpowiedź').image)
+
+    def test_non_image_rejected(self):
+        r = self.client.post(reverse('forum_list'), {
+            'title': 'Zły plik', 'content': 'x',
+            'image': SimpleUploadedFile('wirus.png', b'to nie jest obraz', content_type='image/png')})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(ForumPost.objects.filter(title='Zły plik').exists())
+
+    @override_settings(FORUM_IMAGE_MAX_MEGAPIXELS=1)
+    def test_too_many_pixels_rejected(self):
+        r = self.client.post(reverse('forum_list'), {
+            'title': 'Ogromne', 'content': 'x', 'image': self.upload(png_bytes((2000, 1000)))})
+        self.assertContains(r, 'za dużą rozdzielczość')
+
+    def test_image_file_removed_on_replace_and_delete(self):
+        post = ForumPost.objects.create(author=self.user, title='T', content='c', image=self.upload())
+        first = post.image.path
+        post.image = self.upload(png_bytes((100, 100)))
+        post.save()
+        self.assertFalse(os.path.exists(first))
+        second = post.image.path
+        post.delete()
+        self.assertFalse(os.path.exists(second))

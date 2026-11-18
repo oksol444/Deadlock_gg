@@ -94,7 +94,8 @@ resource "aws_instance" "builder" {
 
   lifecycle {
     # Nowsze wydanie Ubuntu nie przebudowuje obrazu samo z siebie - robi to tylko zmiana app_version.
-    ignore_changes       = [ami]
+    # Wylaczona instancja traci publiczny IP - to nie jest zmiana konfiguracji.
+    ignore_changes       = [ami, associate_public_ip_address]
     replace_triggered_by = [terraform_data.app_bundle] # nowa paczka kodu => nowy obraz
   }
 

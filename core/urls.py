@@ -20,6 +20,9 @@ urlpatterns = [
     path('comment/<int:pk>/delete/', views.delete_comment, name='delete_comment'),
     path('react/<str:target>/<int:pk>/<str:kind>/', views.toggle_reaction, name='toggle_reaction'),
     path('register/', views.register_view, name='register'),
+    path('register/sent/', views.activation_sent, name='activation_sent'),
+    path('register/resend/', views.resend_activation, name='resend_activation'),
+    path('activate/<str:uidb64>/<str:token>/', views.activate_account, name='activate'),
     path('login/', auth_views.LoginView.as_view(
         template_name='core/login.html', authentication_form=RateLimitedAuthenticationForm), name='login'),
     path('logout/', auth_views.LogoutView.as_view(), name='logout'),

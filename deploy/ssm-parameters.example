@@ -14,3 +14,10 @@
 
 # Opcjonalnie, gdy HTTPS na domenie działa poprawnie:
 /deadlock/DJANGO_HSTS_SECONDS          String         31536000
+
+# E-mail z linkiem aktywacyjnym (bez nich wiadomości trafiają tylko do logów serwera):
+/deadlock/EMAIL_HOST                   String         smtp.gmail.com  albo  email-smtp.eu-north-1.amazonaws.com
+/deadlock/EMAIL_PORT                   String         587
+/deadlock/EMAIL_HOST_USER              String         (login SMTP)
+/deadlock/EMAIL_HOST_PASSWORD          SecureString   (hasło SMTP / hasło aplikacji Gmail)
+/deadlock/DJANGO_DEFAULT_FROM_EMAIL    String         Deadlock.gg <no-reply@aaa.domena.pl>

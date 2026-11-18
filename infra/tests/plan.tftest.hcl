@@ -26,6 +26,11 @@ variables {
   domain_name        = ""
   enable_https       = false
   budget_alert_email = ""
+  redirect_domains   = []
+  redirect_https     = false
+  email_host         = ""
+  email_user         = ""
+  email_password     = ""
 }
 
 run "bez_domeny_samo_http" {
@@ -128,5 +133,45 @@ run "kod_z_paczki_s3" {
   assert {
     condition     = strcontains(aws_instance.builder.user_data, "--aws-sigv4") && !strcontains(aws_instance.builder.user_data, "githubusercontent")
     error_message = "Instancja budujaca ma pobierac kod z S3 (podpis SigV4), a nie z GitHuba."
+  }
+}
+
+run "przekierowanie_domeny_glownej" {
+  command = plan
+
+  variables {
+    domain_name      = "aaa.example.pl"
+    enable_https     = true
+    redirect_domains = ["example.pl", "www.example.pl"]
+    redirect_https   = true
+  }
+
+  assert {
+    condition     = aws_acm_certificate.redirect[0].domain_name == "example.pl" && contains(aws_acm_certificate.redirect[0].subject_alternative_names, "www.example.pl")
+    error_message = "Certyfikat przekierowania ma obejmowac domene i www."
+  }
+  assert {
+    condition     = aws_lb_listener_rule.redirect[0].action[0].redirect[0].host == "aaa.example.pl" && aws_lb_listener_rule.redirect[0].action[0].redirect[0].status_code == "HTTP_301"
+    error_message = "Regula ma przekierowywac 301 na glowna domene."
+  }
+}
+
+run "email_smtp" {
+  command = plan
+
+  variables {
+    domain_name    = "aaa.example.pl"
+    email_host     = "smtp.example.com"
+    email_user     = "smtp-user"
+    email_password = "tajne"
+  }
+
+  assert {
+    condition     = aws_ssm_parameter.config["EMAIL_HOST"].value == "smtp.example.com" && aws_ssm_parameter.config["DJANGO_DEFAULT_FROM_EMAIL"].value == "Deadlock.gg <no-reply@aaa.example.pl>"
+    error_message = "Konfiguracja SMTP ma trafic do SSM."
+  }
+  assert {
+    condition     = aws_ssm_parameter.email_password[0].type == "SecureString"
+    error_message = "Haslo SMTP ma byc zaszyfrowane (SecureString)."
   }
 }

@@ -54,3 +54,8 @@ locals {
   # Sciezka parametrow jest na stale wpisana w deploy/load_ssm_env.py na serwerach.
   ssm_prefix = "/deadlock/"
 }
+
+locals {
+  has_redirects    = local.has_domain && length(var.redirect_domains) > 0
+  redirects_active = local.has_redirects && local.https_active && var.redirect_https
+}

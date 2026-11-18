@@ -73,7 +73,11 @@ class SummonerAdmin(admin.ModelAdmin):
     search_fields = ('name',)
 
 
-admin.site.register(UserProfile)
+@admin.register(UserProfile)
+class UserProfileAdmin(admin.ModelAdmin):
+    list_display = ('user', 'email_confirmed', 'summoner_name')
+    list_filter = ('email_confirmed',)
+    search_fields = ('user__username', 'user__email')
 
 
 @admin.register(LoginAttempt)

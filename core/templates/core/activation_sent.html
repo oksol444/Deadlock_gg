@@ -1,0 +1,14 @@
+{% extends 'core/base.html' %}
+{% block content %}
+<div class="card auth-card">
+    <h2>Sprawdź skrzynkę e-mail</h2>
+    <p style="margin-top:0.8rem;">
+        Wysłaliśmy link aktywacyjny{% if email %} na adres <strong>{{ email }}</strong>{% endif %}.
+        Kliknij go, aby aktywować konto. Link jest ważny {{ days }} dni.
+    </p>
+    <p class="muted small" style="margin-top:0.8rem;">
+        Nie widzisz wiadomości? Sprawdź folder Spam albo
+        <a href="{% url 'resend_activation' %}">wyślij link ponownie</a>.
+    </p>
+</div>
+{% endblock %}
