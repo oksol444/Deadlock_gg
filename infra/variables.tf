@@ -133,36 +133,3 @@ variable "redirect_https" {
   type        = bool
   default     = false
 }
-
-# --- E-mail (link aktywacyjny przy rejestracji) ----------------------------------------
-
-variable "email_host" {
-  description = "Serwer SMTP, np. email-smtp.eu-north-1.amazonaws.com (Amazon SES) albo smtp.gmail.com. Puste = e-maile trafiaja tylko do logow serwera."
-  type        = string
-  default     = ""
-}
-
-variable "email_port" {
-  description = "Port SMTP z STARTTLS."
-  type        = number
-  default     = 587
-}
-
-variable "email_user" {
-  description = "Login SMTP (SES: SMTP username, Gmail: adres e-mail)."
-  type        = string
-  default     = ""
-}
-
-variable "email_password" {
-  description = "Haslo SMTP (SES: SMTP password, Gmail: haslo aplikacji). Trafia do SSM jako SecureString."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "email_from" {
-  description = "Nadawca wiadomosci, np. 'Deadlock.gg <no-reply@lashdiff.me>'. Puste = no-reply@<domain_name>."
-  type        = string
-  default     = ""
-}

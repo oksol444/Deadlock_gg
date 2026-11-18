@@ -8,8 +8,7 @@ IMAGE_WIDGET = forms.ClearableFileInput(attrs={'accept': 'image/jpeg,image/png,i
 
 
 class RegisterForm(UserCreationForm):
-    email = forms.EmailField(required=True, label="Adres e-mail",
-                             help_text="Wyślemy na niego link potwierdzający założenie konta.")
+    email = forms.EmailField(required=True, label="Adres e-mail")
 
     class Meta:
         model = User
@@ -20,10 +19,6 @@ class RegisterForm(UserCreationForm):
         if User.objects.filter(email__iexact=email).exists():
             raise forms.ValidationError("Konto z tym adresem e-mail już istnieje.")
         return email
-
-
-class ResendActivationForm(forms.Form):
-    email = forms.EmailField(label="Adres e-mail podany przy rejestracji")
 
 
 class CommentForm(forms.ModelForm):

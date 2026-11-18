@@ -3,7 +3,6 @@
 {% block content %}
 <div class="card auth-card">
     <h2>Rejestracja konta</h2>
-    <p class="muted small">Po rejestracji wyślemy link potwierdzający na podany adres e-mail. Konto zadziała po jego kliknięciu.</p>
     <form method="post" class="auth-form">
         {% csrf_token %}
         {{ form.non_field_errors }}

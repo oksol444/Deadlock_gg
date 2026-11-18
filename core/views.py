@@ -1,9 +1,6 @@
-import logging
-import time
-
 from django.contrib import messages
+from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
 from django.core.paginator import Paginator
 from django.db.models import Avg, Count, Max, Prefetch, Q
@@ -14,14 +11,9 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .accounts import (activation_days, activation_token, awaiting_confirmation,
-                       send_activation_email, user_from_uid)
-from .forms import CommentForm, ForumPostForm, ForumReplyForm, RegisterForm, ResendActivationForm
+from .forms import CommentForm, ForumPostForm, ForumReplyForm, RegisterForm
 from .models import (Build, BuildRating, Champion, Comment, ForumPost, ForumReply,
                      Reaction, Summoner, UserProfile)
-
-logger = logging.getLogger(__name__)
-RESEND_COOLDOWN_SECONDS = 60
 
 CHAMPIONS_PER_PAGE = 15
 BUILDS_PER_PAGE = 3
@@ -449,74 +441,17 @@ def toggle_reaction(request, target, pk, kind):
 # Rejestracja
 # ---------------------------------------------------------------------------
 
-def _send_activation(request, user):
-    """Wysyła link aktywacyjny; błąd serwera poczty nie przerywa rejestracji."""
-    try:
-        send_activation_email(request, user)
-        return True
-    except Exception:
-        logger.exception("Nie udało się wysłać e-maila aktywacyjnego do użytkownika %s", user.pk)
-        return False
-
-
 def register_view(request):
-    """Rejestracja: hasło sprawdzane walidatorami, konto aktywne dopiero po potwierdzeniu e-maila."""
+    """Rejestracja nowego konta: hasło sprawdzane walidatorami, hashowanie PBKDF2, sesja 14 dni."""
     if request.user.is_authenticated:
         return redirect('index')
 
     form = RegisterForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
-        user = form.save(commit=False)
-        user.is_active = False  # nie można się zalogować przed kliknięciem linku z e-maila
-        user.save()
-        UserProfile.objects.update_or_create(user=user, defaults={'email_confirmed': False})
-        if not _send_activation(request, user):
-            messages.error(request, "Konto zostało utworzone, ale nie udało się wysłać e-maila. "
-                                    "Spróbuj wysłać link ponownie za chwilę.")
-        request.session['activation_email'] = user.email
-        return redirect('activation_sent')
+        user = form.save()
+        UserProfile.objects.get_or_create(user=user)
+        login(request, user)
+        messages.success(request, f"Konto {user.username} zostało utworzone. Sesja ważna przez 14 dni.")
+        return redirect('index')
 
     return render(request, 'core/register.html', {'form': form})
-
-
-def activation_sent(request):
-    return render(request, 'core/activation_sent.html', {
-        'email': request.session.get('activation_email'),
-        'days': activation_days(),
-    })
-
-
-def activate_account(request, uidb64, token):
-    """Link z e-maila: potwierdza adres i aktywuje konto."""
-    user = user_from_uid(uidb64)
-    if user is not None and awaiting_confirmation(user) and activation_token.check_token(user, token):
-        user.is_active = True
-        user.save(update_fields=['is_active'])
-        user.profile.email_confirmed = True
-        user.profile.save(update_fields=['email_confirmed'])
-        request.session.pop('activation_email', None)
-        messages.success(request, "Adres e-mail został potwierdzony. Możesz się zalogować.")
-        return redirect('login')
-    if user is not None and not awaiting_confirmation(user) and user.is_active:
-        messages.info(request, "To konto jest już aktywne. Zaloguj się.")
-        return redirect('login')
-    messages.error(request, "Link aktywacyjny jest nieprawidłowy albo wygasł. Wyślij nowy link poniżej.")
-    return redirect('resend_activation')
-
-
-def resend_activation(request):
-    """Ponowne wysłanie linku. Odpowiedź jest zawsze taka sama - nie zdradza, czy konto istnieje."""
-    form = ResendActivationForm(request.POST or None)
-    if request.method == 'POST' and form.is_valid():
-        last = request.session.get('activation_resent_at', 0)
-        if time.time() - last < RESEND_COOLDOWN_SECONDS:
-            messages.error(request, "Odczekaj minutę przed wysłaniem kolejnego linku.")
-            return redirect('resend_activation')
-        request.session['activation_resent_at'] = time.time()
-        for user in User.objects.filter(email__iexact=form.cleaned_data['email'], is_active=False,
-                                        profile__email_confirmed=False):
-            _send_activation(request, user)  # konta zablokowane przez admina nie dostaną linku
-        request.session['activation_email'] = form.cleaned_data['email']
-        messages.info(request, "Jeśli konto z tym adresem czeka na aktywację, wysłaliśmy nowy link.")
-        return redirect('activation_sent')
-    return render(request, 'core/resend_activation.html', {'form': form})

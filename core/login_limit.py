@@ -139,24 +139,7 @@ class RateLimitedLoginMixin:
 
 
 class RateLimitedAuthenticationForm(RateLimitedLoginMixin, AuthenticationForm):
-    inactive_message = ("Konto nie zostało jeszcze aktywowane. Kliknij link z e-maila "
-                        "albo wyślij nowy link aktywacyjny.")
-
-    def get_invalid_login_error(self):
-        """Poprawne hasło do konta czekającego na potwierdzenie e-maila: konkretna podpowiedź.
-
-        Komunikat pojawia się tylko po podaniu prawidłowego hasła, więc nie zdradza,
-        czy dany login istnieje.
-        """
-        from django.contrib.auth.models import User
-        from .accounts import awaiting_confirmation
-
-        username = self.cleaned_data.get('username')
-        password = self.cleaned_data.get('password')
-        user = User.objects.select_related('profile').filter(username=username, is_active=False).first()
-        if user and awaiting_confirmation(user) and user.check_password(password):
-            return forms.ValidationError(self.inactive_message, code='inactive')
-        return super().get_invalid_login_error()
+    pass
 
 
 class RateLimitedAdminAuthenticationForm(RateLimitedLoginMixin, AdminAuthenticationForm):

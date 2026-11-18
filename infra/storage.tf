@@ -114,33 +114,7 @@ locals {
       AWS_STORAGE_BUCKET_NAME = aws_s3_bucket.media.bucket
     },
     local.has_domain ? { DJANGO_CSRF_TRUSTED_ORIGINS = "https://${var.domain_name}" } : {},
-    local.has_email ? {
-      EMAIL_HOST                = var.email_host
-      EMAIL_PORT                = tostring(var.email_port)
-      DJANGO_DEFAULT_FROM_EMAIL = var.email_from != "" ? var.email_from : "Deadlock.gg <no-reply@${var.domain_name}>"
-    } : {},
-    local.has_email && var.email_user != "" ? { EMAIL_HOST_USER = var.email_user } : {},
   )
-}
-
-locals {
-  has_email = var.email_host != ""
-}
-
-# Haslo SMTP - jak pozostale sekrety: szyfrowane KMS, odczytywane przez role IAM serwera.
-resource "aws_ssm_parameter" "email_password" {
-  count = local.has_email ? 1 : 0
-
-  name  = "${local.ssm_prefix}EMAIL_HOST_PASSWORD"
-  type  = "SecureString"
-  value = var.email_password
-
-  lifecycle {
-    precondition {
-      condition     = var.email_password != ""
-      error_message = "Ustaw email_password (haslo SMTP), gdy podajesz email_host."
-    }
-  }
 }
 
 resource "aws_ssm_parameter" "config" {
@@ -167,8 +141,7 @@ locals {
   # Zmiana konfiguracji => nowa wersja Launch Template => ASG wymienia instancje (rolling),
   # zeby wszystkie serwery wczytaly nowe ustawienia.
   config_hash = sha256(jsonencode({
-    config = local.app_config
-    secrets = concat([aws_ssm_parameter.django_secret_key.version, aws_ssm_parameter.db_password.version],
-    aws_ssm_parameter.email_password[*].version)
+    config  = local.app_config
+    secrets = [aws_ssm_parameter.django_secret_key.version, aws_ssm_parameter.db_password.version]
   }))
 }

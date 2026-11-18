@@ -439,11 +439,10 @@ class DeploymentReadinessTests(TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Hasła, potwierdzenie e-maila, zdjęcia na forum
+# Wymagania haseł, zdjęcia na forum
 # ---------------------------------------------------------------------------
 
 import os
-import re
 import shutil
 import tempfile
 from io import BytesIO
@@ -478,75 +477,21 @@ class PasswordRequirementTests(TestCase):
         self.assert_rejected('Mocne#Haslo', 'cyfrę')
         self.assert_rejected('MocneHaslo42', 'znak specjalny')
 
-    def test_strong_password_accepted_and_requirements_shown(self):
+    def test_strong_password_creates_active_account_without_email(self):
         page = self.client.get(reverse('register'))
         self.assertContains(page, 'co najmniej 10 znaków')
         r = register(self.client)
-        self.assertRedirects(r, reverse('activation_sent'))
+        self.assertRedirects(r, reverse('index'))
+        user = User.objects.get(username='nowy')
+        self.assertTrue(user.is_active)
+        self.assertEqual(int(self.client.session['_auth_user_id']), user.pk)  # od razu zalogowany
+        self.assertTrue(UserProfile.objects.filter(user=user).exists())
+        self.assertEqual(len(mail.outbox), 0)  # żaden e-mail nie jest wysyłany
 
     def test_duplicate_email_rejected(self):
         User.objects.create_user('ktos', email='Nowy@Example.com', password=STRONG)
         r = register(self.client)
         self.assertContains(r, 'Konto z tym adresem e-mail już istnieje.')
-
-
-class EmailConfirmationTests(TestCase):
-    def activation_link(self):
-        self.assertEqual(len(mail.outbox), 1)
-        return re.search(r'https?://\S+', mail.outbox[0].body).group(0)
-
-    def test_registration_creates_inactive_account_and_sends_link(self):
-        register(self.client)
-        user = User.objects.get(username='nowy')
-        self.assertFalse(user.is_active)
-        self.assertFalse(user.profile.email_confirmed)
-        self.assertEqual(mail.outbox[0].to, ['nowy@example.com'])
-        self.assertIn('/activate/', self.activation_link())
-
-    def test_cannot_log_in_before_activation(self):
-        register(self.client)
-        r = self.client.post(reverse('login'), {'username': 'nowy', 'password': STRONG})
-        self.assertContains(r, 'nie zostało jeszcze aktywowane')
-        # złe hasło: zwykły komunikat, bez informacji o stanie konta
-        r = self.client.post(reverse('login'), {'username': 'nowy', 'password': 'Zle#Haslo123'})
-        self.assertNotContains(r, 'aktywowane')
-
-    def test_activation_link_activates_once(self):
-        register(self.client)
-        link = self.activation_link()
-        r = self.client.get(link)
-        self.assertRedirects(r, reverse('login'))
-        user = User.objects.get(username='nowy')
-        self.assertTrue(user.is_active)
-        self.assertTrue(user.profile.email_confirmed)
-        r = self.client.post(reverse('login'), {'username': 'nowy', 'password': STRONG})
-        self.assertEqual(r.status_code, 302)
-        # drugi klik: konto już aktywne, nic się nie zmienia
-        self.client.logout()
-        r = self.client.get(link, follow=True)
-        self.assertContains(r, 'już aktywne')
-
-    def test_invalid_token_rejected(self):
-        register(self.client)
-        link = self.activation_link()
-        r = self.client.get(link.rstrip('/')[:-3] + 'abc/')
-        self.assertRedirects(r, reverse('resend_activation'))
-        self.assertFalse(User.objects.get(username='nowy').is_active)
-
-    def test_resend_only_for_unconfirmed_accounts(self):
-        register(self.client)
-        mail.outbox.clear()
-        r = self.client.post(reverse('resend_activation'), {'email': 'NOWY@example.com'})
-        self.assertRedirects(r, reverse('activation_sent'))
-        self.assertEqual(len(mail.outbox), 1)
-        # konto zablokowane przez administratora nie może się samo odblokować linkiem
-        blocked = User.objects.create_user('zablokowany', email='blok@example.com', password=STRONG,
-                                           is_active=False)
-        UserProfile.objects.create(user=blocked, email_confirmed=True)
-        mail.outbox.clear()
-        self.client.cookies.clear()  # nowa sesja - bez limitu 60 s
-        self.client.post(reverse('resend_activation'), {'email': 'blok@example.com'})
-        self.assertEqual(len(mail.outbox), 0)
 
 
 def png_bytes(size=(2400, 1200)):

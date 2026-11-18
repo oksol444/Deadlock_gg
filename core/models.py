@@ -98,8 +98,6 @@ class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
     summoner_name = models.CharField(max_length=60, blank=True, verbose_name="Nick gracza Deadlock")
     avatar = models.ImageField(upload_to='avatars/', blank=True, null=True)
-    # Istniejące konta są traktowane jako potwierdzone; nowe dostają False przy rejestracji.
-    email_confirmed = models.BooleanField(default=True, verbose_name="E-mail potwierdzony")
 
     def save(self, *args, **kwargs):
         shrink_uploaded_image(self.avatar, 128)

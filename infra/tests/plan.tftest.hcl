@@ -28,9 +28,6 @@ variables {
   budget_alert_email = ""
   redirect_domains   = []
   redirect_https     = false
-  email_host         = ""
-  email_user         = ""
-  email_password     = ""
 }
 
 run "bez_domeny_samo_http" {
@@ -153,25 +150,5 @@ run "przekierowanie_domeny_glownej" {
   assert {
     condition     = aws_lb_listener_rule.redirect[0].action[0].redirect[0].host == "aaa.example.pl" && aws_lb_listener_rule.redirect[0].action[0].redirect[0].status_code == "HTTP_301"
     error_message = "Regula ma przekierowywac 301 na glowna domene."
-  }
-}
-
-run "email_smtp" {
-  command = plan
-
-  variables {
-    domain_name    = "aaa.example.pl"
-    email_host     = "smtp.example.com"
-    email_user     = "smtp-user"
-    email_password = "tajne"
-  }
-
-  assert {
-    condition     = aws_ssm_parameter.config["EMAIL_HOST"].value == "smtp.example.com" && aws_ssm_parameter.config["DJANGO_DEFAULT_FROM_EMAIL"].value == "Deadlock.gg <no-reply@aaa.example.pl>"
-    error_message = "Konfiguracja SMTP ma trafic do SSM."
-  }
-  assert {
-    condition     = aws_ssm_parameter.email_password[0].type == "SecureString"
-    error_message = "Haslo SMTP ma byc zaszyfrowane (SecureString)."
   }
 }
