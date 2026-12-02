@@ -18,16 +18,16 @@ Wymagania: aktywne konto AWS, `aws login --profile deadlock`, Terraform ≥ 1.6,
 `deploy/` na gałęzi podanej w `app_branch`.
 
 ```powershell
-cd infra
-copy terraform.tfvars.example terraform.tfvars   # uzupełnij domain_name (i app_branch)
-terraform init
-terraform test                                   # testy logiki, bez konta AWS
-terraform apply                                  # etap 1: ok. 25–30 min (budowa AMI, baza, ALB, ASG)
+cd infra/bootstrap; terraform init; terraform apply; cd ..   # jednorazowo: bucket na stan i rola dla CI
+terraform init -backend-config=env/backend.hcl -backend-config="bucket=<TF_STATE_BUCKET>" -backend-config="profile=deadlock"
+terraform test                                               # testy logiki, bez konta AWS
+terraform apply -var-file=env/prod.tfvars                    # etap 1: ok. 25–30 min
 ```
+Ustawienia produkcji są w `infra/env/prod.tfvars`.
 **Etap 1** kończy się wypisaniem `dns_records_to_create` – dodaj oba rekordy CNAME w panelu DNS domeny
 (walidacja certyfikatu oraz `aaa` → load balancer). Strona działa już po HTTP pod adresem ALB (`site_url`).
 
-**Etap 2** – w `terraform.tfvars` ustaw `enable_https = true` i ponownie `terraform apply`: Terraform czeka na
+**Etap 2** – w `env/prod.tfvars` ustaw `enable_https = true` i ponownie `terraform apply`: Terraform czeka na
 wystawienie certyfikatu ACM, dodaje listener HTTPS:443 i przełącza HTTP:80 na przekierowanie 301.
 
 | Zadanie | Polecenie |
