@@ -11,7 +11,7 @@ variable "region" {
 }
 
 variable "aws_profile" {
-  description = "Profil AWS CLI (aws login --profile <nazwa>)."
+  description = "Profil AWS CLI (aws login --profile <nazwa>). Puste = poswiadczenia ze srodowiska (CI: rola IAM przez OIDC)."
   type        = string
   default     = "deadlock"
 }

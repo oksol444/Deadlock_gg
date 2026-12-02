@@ -19,13 +19,16 @@ terraform {
     }
   }
 
-  # Stan (terraform.tfstate) jest trzymany lokalnie i zawiera hasla - jest w .gitignore.
-  # W zespole/produkcji: backend "s3" z szyfrowaniem i blokada stanu.
+  # Wspolny stan w S3 (szyfrowany, wersjonowany, z blokada) - korzysta z niego zespol i pipeline CI/CD.
+  # Nazwa bucketu jest podawana przy init, bo zawiera numer konta:
+  #   terraform init -backend-config=env/backend.hcl -backend-config="bucket=<bucket z infra/bootstrap>"
+  # Bucket i role dla GitHub Actions tworzy jednorazowo konfiguracja infra/bootstrap.
+  backend "s3" {}
 }
 
 provider "aws" {
   region  = var.region
-  profile = var.aws_profile
+  profile = var.aws_profile != "" ? var.aws_profile : null
 
   # Kazdy zasob dostaje te tagi - latwo znalezc i policzyc koszty calego srodowiska.
   default_tags {

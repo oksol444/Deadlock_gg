@@ -69,10 +69,12 @@ resource "aws_autoscaling_group" "app" {
   wait_for_capacity_timeout = "15m"
 
   # Nowy obraz lub konfiguracja: wymiana serwerow partiami, min. polowa caly czas obsluguje ruch.
+  # Gdy nowe serwery nie przejda health checku, ASG sam wraca do poprzedniej wersji (auto_rollback).
   instance_refresh {
     strategy = "Rolling"
     preferences {
       min_healthy_percentage = 50
+      auto_rollback          = true
     }
   }
 

@@ -21,6 +21,9 @@ data "aws_ssm_parameter" "ubuntu" {
 
 locals {
   bundle_key = "releases/app-${var.app_version}.bundle"
+  # Lokalnie: profil z "aws login". W CI (GitHub Actions) profil jest pusty - poswiadczenia
+  # pochodza z roli IAM przyjetej przez OIDC (zmienne srodowiskowe).
+  aws_cli_profile = var.aws_profile != "" ? "--profile ${var.aws_profile}" : ""
 }
 
 resource "terraform_data" "app_bundle" {
@@ -30,7 +33,7 @@ resource "terraform_data" "app_bundle" {
     # Uruchamiane z katalogu glownego repozytorium; bez cudzyslowow (cmd w Windows przekazuje
     # je doslownie), dlatego sciezki nie moga zawierac spacji.
     working_dir = "${path.module}/.."
-    command     = "git bundle create infra/app-${var.app_version}.bundle ${var.app_branch} && aws s3 cp infra/app-${var.app_version}.bundle s3://${aws_s3_bucket.media.bucket}/${local.bundle_key} --only-show-errors --region ${var.region} --profile ${var.aws_profile}"
+    command     = "git bundle create infra/app-${var.app_version}.bundle ${var.app_branch} && aws s3 cp infra/app-${var.app_version}.bundle s3://${aws_s3_bucket.media.bucket}/${local.bundle_key} --only-show-errors --region ${var.region} ${local.aws_cli_profile}"
   }
 }
 
@@ -113,7 +116,7 @@ resource "terraform_data" "builder_done" {
   triggers_replace = aws_instance.builder.id
 
   provisioner "local-exec" {
-    command = "aws ec2 wait instance-stopped --instance-ids ${aws_instance.builder.id} --region ${var.region} --profile ${var.aws_profile} || aws ec2 wait instance-stopped --instance-ids ${aws_instance.builder.id} --region ${var.region} --profile ${var.aws_profile}"
+    command = "aws ec2 wait instance-stopped --instance-ids ${aws_instance.builder.id} --region ${var.region} ${local.aws_cli_profile} || aws ec2 wait instance-stopped --instance-ids ${aws_instance.builder.id} --region ${var.region} ${local.aws_cli_profile}"
   }
 }
 

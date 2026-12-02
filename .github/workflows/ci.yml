@@ -1,0 +1,265 @@
+# Pipeline CI (etapy 1-2 procesu CI/CD) - uruchamiany dla kazdego pull requesta do main.
+#
+#   Etap 1: statyczna analiza kodu   -> raport "raport-etap-1-analiza-statyczna"
+#   Etap 2: dynamiczna weryfikacja   -> raport "raport-etap-2-weryfikacja-dynamiczna"
+#           (tymczasowe srodowisko DEV: aplikacja + PostgreSQL na czas testow, potem usuwane)
+#
+# Etap 3 (akceptacja kodu) to przeglad pull requesta przez dwie osoby, a etap 4 (wdrozenie)
+# workflow deploy.yml. Opis calego procesu: docs/CI_CD.md.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true # nowy commit w PR = stary przebieg nieaktualny
+
+env:
+  PYTHON_VERSION: "3.12"
+  TERRAFORM_VERSION: "1.17.0"
+
+jobs:
+  # ---------------------------------------------------------------------------------------
+  sast:
+    name: "Etap 1: statyczna analiza kodu"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Instalacja narzędzi
+        run: |
+          pip install -r requirements.txt "bandit>=1.8" "pip-audit>=2.7" "checkov>=3.2"
+          mkdir -p reports
+
+      - name: Bandit - błędy bezpieczeństwa w kodzie Python
+        id: bandit
+        continue-on-error: true
+        run: |
+          bandit -r core opgg_project deploy -x core/tests.py,core/migrations -f txt -o reports/bandit.txt || true
+          bandit -r core opgg_project deploy -x core/tests.py,core/migrations -f json -o reports/bandit.json || true
+          # blokuje tylko poziom wysoki; średnie zgłoszenia ocenia dwóch recenzentów
+          bandit -r core opgg_project deploy -x core/tests.py,core/migrations -lll -ii -q
+
+      - name: pip-audit - znane podatności w zależnościach
+        id: deps
+        continue-on-error: true
+        run: pip-audit -r requirements.txt --desc -f markdown -o reports/pip-audit.md
+
+      - name: Gitleaks - sekrety w kodzie
+        id: secrets
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 \
+            dir /repo --config /repo/.gitleaks.toml --redact \
+            --report-format json --report-path /repo/reports/gitleaks.json --exit-code 1
+
+      - name: Django - kontrola ustawień produkcyjnych
+        id: django
+        continue-on-error: true
+        env:
+          DJANGO_ENV: production
+          DJANGO_SECRET_KEY: ci-check-only-${{ github.run_id }}-not-a-real-production-key-0123456789
+          DJANGO_ALLOWED_HOSTS: aaa.lashdiff.me
+        run: |
+          python manage.py check --deploy --fail-level ERROR 2>&1 | tee reports/django-check-deploy.txt
+          exit ${PIPESTATUS[0]}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Terraform - format, poprawność i testy konfiguracji
+        id: terraform
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          {
+            terraform fmt -check -recursive infra
+            terraform -chdir=infra init -backend=false -input=false -no-color
+            terraform -chdir=infra validate -no-color
+            terraform -chdir=infra test -no-color
+            terraform -chdir=infra/bootstrap init -backend=false -input=false -no-color
+            terraform -chdir=infra/bootstrap validate -no-color
+          } 2>&1 | tee reports/terraform.txt
+
+      - name: Checkov - bezpieczeństwo infrastruktury (informacyjnie)
+        continue-on-error: true
+        run: |
+          checkov -d infra --framework terraform --quiet --compact --soft-fail \
+            -o cli -o json --output-file-path reports/ > reports/checkov.txt 2>&1 || true
+
+      - name: Podsumowanie etapu 1
+        if: always()
+        run: |
+          s() { [ "$1" = "success" ] && echo "✅ zaliczone" || echo "❌ **blokuje**"; }
+          {
+            echo "## Etap 1: statyczna analiza kodu"
+            echo ""
+            echo "| Kontrola | Wynik |"
+            echo "|---|---|"
+            echo "| Bandit (kod Python, blokuje poziom wysoki) | $(s '${{ steps.bandit.outcome }}') |"
+            echo "| pip-audit (podatności zależności) | $(s '${{ steps.deps.outcome }}') |"
+            echo "| Gitleaks (sekrety w kodzie) | $(s '${{ steps.secrets.outcome }}') |"
+            echo "| Django check --deploy | $(s '${{ steps.django.outcome }}') |"
+            echo "| Terraform fmt / validate / test | $(s '${{ steps.terraform.outcome }}') |"
+            echo "| Checkov (infrastruktura) | ℹ️ informacyjnie, ocenia dwóch recenzentów |"
+            echo ""
+            echo "Pełny raport: artefakt **raport-etap-1-analiza-statyczna**. Zgłoszenia średnie i Checkov ocenia dwóch recenzentów przy akceptacji PR."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raport-etap-1-analiza-statyczna
+          path: reports/
+          retention-days: 30
+
+      - name: Bramka etapu 1
+        if: always()
+        run: |
+          for r in "${{ steps.bandit.outcome }}" "${{ steps.deps.outcome }}" "${{ steps.secrets.outcome }}" \
+                   "${{ steps.django.outcome }}" "${{ steps.terraform.outcome }}"; do
+            if [ "$r" != "success" ]; then
+              echo "::error::Etap 1 nie przeszedł - zmiana wraca do autora. Szczegóły w podsumowaniu i raporcie."
+              exit 1
+            fi
+          done
+          echo "Etap 1 zaliczony."
+
+  # ---------------------------------------------------------------------------------------
+  dast:
+    name: "Etap 2: dynamiczna weryfikacja"
+    needs: sast # bez zaliczonego etapu 1 etap 2 się nie zaczyna
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    # Tymczasowe środowisko DEV: osobna baza PostgreSQL tylko z danymi testowymi.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: deadlock
+          POSTGRES_USER: deadlock
+          POSTGRES_PASSWORD: ci-tylko-testowe-haslo
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U deadlock"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+
+    env:
+      DB_HOST: localhost
+      DB_NAME: deadlock
+      DB_USER: deadlock
+      DB_PASSWORD: ci-tylko-testowe-haslo
+      DB_SSLMODE: disable
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Instalacja zależności
+        run: |
+          pip install -r requirements.txt
+          mkdir -p reports
+
+      - name: Testy funkcjonalne i bezpieczeństwa (Django, PostgreSQL)
+        id: tests
+        continue-on-error: true
+        run: |
+          python manage.py test core --verbosity 2 2>&1 | tee reports/testy.txt
+          exit ${PIPESTATUS[0]}
+
+      - name: Uruchomienie aplikacji w trybie produkcyjnym
+        id: app
+        env:
+          DJANGO_ENV: production
+          DJANGO_SECRET_KEY: ci-dast-only-${{ github.run_id }}-not-a-real-production-key-0123456789
+          DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+          GUNICORN_WORKERS: "2"
+        run: |
+          python manage.py migrate --noinput
+          python manage.py collectstatic --noinput -v 0
+          gunicorn -c deploy/gunicorn.conf.py opgg_project.wsgi:application --daemon --pid gunicorn.pid \
+            --access-logfile reports/gunicorn-access.log --error-logfile reports/gunicorn-error.log
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8000/health/ && exit 0
+            sleep 2
+          done
+          echo "::error::Aplikacja nie odpowiada na /health/"
+          exit 1
+
+      - name: Kontrola podstawowych stron
+        id: pages
+        continue-on-error: true
+        run: |
+          for path in / /forum/ /register/ /login/; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:8000$path")
+            echo "$path -> $code" | tee -a reports/strony.txt
+            [ "$code" = "200" ] || exit 1
+          done
+
+      - name: OWASP ZAP - skan bezpieczeństwa działającej aplikacji
+        id: zap
+        continue-on-error: true
+        run: |
+          docker run --rm --network host -u root -v "$PWD/reports:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:2.16.0 \
+            zap-baseline.py -t http://localhost:8000/ -m 2 -r zap.html -J zap.json -I
+          python ci/check_zap.py reports/zap.json
+
+      - name: Zatrzymanie aplikacji
+        if: always()
+        run: '[ -f gunicorn.pid ] && kill "$(cat gunicorn.pid)" || true'
+
+      - name: Podsumowanie etapu 2
+        if: always()
+        run: |
+          s() { [ "$1" = "success" ] && echo "✅ zaliczone" || echo "❌ **blokuje**"; }
+          {
+            echo "## Etap 2: dynamiczna weryfikacja (tymczasowe środowisko DEV)"
+            echo ""
+            echo "| Kontrola | Wynik |"
+            echo "|---|---|"
+            echo "| Testy Django na PostgreSQL | $(s '${{ steps.tests.outcome }}') |"
+            echo "| Start aplikacji w trybie produkcyjnym | $(s '${{ steps.app.outcome }}') |"
+            echo "| Podstawowe strony (/, /forum/, /register/, /login/) | $(s '${{ steps.pages.outcome }}') |"
+            echo "| OWASP ZAP (blokuje ryzyko wysokie) | $(s '${{ steps.zap.outcome }}') |"
+            echo ""
+            echo "Pełny raport: artefakt **raport-etap-2-weryfikacja-dynamiczna** (m.in. zap.html)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raport-etap-2-weryfikacja-dynamiczna
+          path: reports/
+          retention-days: 30
+
+      - name: Bramka etapu 2
+        if: always()
+        run: |
+          for r in "${{ steps.tests.outcome }}" "${{ steps.app.outcome }}" "${{ steps.pages.outcome }}" "${{ steps.zap.outcome }}"; do
+            if [ "$r" != "success" ]; then
+              echo "::error::Etap 2 nie przeszedł - zmiana wraca do autora i zaczyna od etapu 1."
+              exit 1
+            fi
+          done
+          echo "Etap 2 zaliczony."
