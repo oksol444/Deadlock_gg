@@ -13,7 +13,7 @@ akceptacje, a każdy błąd zwraca zmianę do autora.
 | 2. Dynamiczna weryfikacja | DEV tymczasowe: aplikacja + PostgreSQL 17 tylko na czas testów | testy Django na PostgreSQL, start w trybie produkcyjnym, kontrola stron, skan OWASP ZAP | `ci.yml`, job „Etap 2” |
 | Akceptacja raportu 2 | – | jak wyżej | szablon PR |
 | 3. Akceptacja kodu | – | pull request: 2 akceptacje od osób innych niż autor, w ostatniej wersji kodu | reguła gałęzi `main` + kontrola w `deploy.yml` |
-| 4. Wdrożenie | PROD (AWS) | dwa komentarze `/wdrozenie` od dwóch osób (nie autora), `terraform apply` przez rolę IAM (OIDC), oczekiwanie na wymianę serwerów, test dymny | `.github/workflows/deploy.yml` |
+| 4. Wdrożenie | PROD (AWS) | jedna osoba z prawem zapisu (także autor): komentarz `/wdrozenie` pod scalonym PR albo **Actions → Wdrożenie na produkcję → Run workflow**; `terraform apply` przez rolę IAM (OIDC), oczekiwanie na wymianę serwerów, test dymny | `.github/workflows/deploy.yml` |
 | Błąd na produkcji | PROD | ASG sam wycofuje nieudaną wymianę serwerów (auto rollback), po nieudanym teście dymnym pipeline wraca do poprzedniej wersji, zgłasza incydent (issue) | `deploy.yml`, `infra/compute.tf` |
 
 **Progi blokowania:**
@@ -21,7 +21,7 @@ akceptacje, a każdy błąd zwraca zmianę do autora.
 - **Nie blokują automatycznie:** zgłoszenia średnie i wyniki Checkov. Decydują o nich obaj recenzenci.
 - **Fałszywe alarmy:** wpis w `ci/zap-wyjatki.txt` albo `# nosec` z uzasadnieniem. To zmiana w kodzie, więc wymaga akceptacji obu recenzentów.
 
-**Ograniczenie GitHuba:** nie da się wymusić osobnego „Approve” dla każdego z etapów 1–3. Jedna akceptacja PR od każdego recenzenta oznacza zgodę na etapy 1–3, a lista kontrolna w szablonie PR dokumentuje, co zostało sprawdzone. Etap 4 ma osobne zgody (komentarze `/wdrozenie`).
+**Ograniczenie GitHuba:** nie da się wymusić osobnego „Approve” dla każdego z etapów 1–3. Jedna akceptacja PR od każdego recenzenta oznacza zgodę na etapy 1–3, a lista kontrolna w szablonie PR dokumentuje, co zostało sprawdzone. Wdrożenie (etap 4) uruchamia jedna osoba.
 
 ## Jednorazowa konfiguracja
 
@@ -62,7 +62,7 @@ Reguły gałęzi w repozytorium prywatnym wymagają GitHub Pro lub Team. Pro jes
 1. Autor tworzy gałąź, wprowadza zmianę i otwiera pull request do `main`.
 2. Etapy 1 i 2 uruchamiają się automatycznie. Raporty są w zakładce **Actions**: podsumowanie oraz artefakty do pobrania.
 3. Obaj recenzenci przeglądają raporty i kod, zaznaczają listę kontrolną i dają **Approve**. Uwagi oznaczają **Request changes**, a autor poprawia kod i proces zaczyna się od etapu 1.
-4. Po scaleniu dwie osoby inne niż autor piszą pod PR komentarz `/wdrozenie`. Pipeline sprawdza akceptacje i zgody, potem wdraża tę samą wersję na AWS (ok. 20–30 minut) i pisze wynik w komentarzu.
+4. Po scaleniu jedna osoba z prawem zapisu (może to być autor) pisze pod PR `/wdrozenie` albo uruchamia **Actions → Wdrożenie na produkcję → Run workflow**. Pipeline wdraża aktualny `main` na AWS (ok. 20–30 minut) i pisze wynik w komentarzu.
 
 ## Terraform lokalnie (po przeniesieniu stanu)
 ```powershell

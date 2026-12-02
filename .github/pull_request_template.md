@@ -18,4 +18,4 @@ Dwóch recenzentów (nie autor) sprawdza niezależnie i zatwierdza PR. Approve =
 - [ ] Czytelność i testy dla nowej funkcji
 
 ## Wdrożenie (etap 4)
-Po scaleniu dwie osoby inne niż autor piszą pod tym PR komentarz `/wdrozenie`.
+Po scaleniu jedna osoba (może być autor) pisze pod tym PR `/wdrozenie` albo uruchamia Actions → Wdrożenie na produkcję → Run workflow.
