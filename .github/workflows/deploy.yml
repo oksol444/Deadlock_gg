@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write # komentarze pod PR
       issues: write
     outputs:
       go: ${{ steps.check.outputs.go }}
@@ -38,7 +38,14 @@ jobs:
             const { owner, repo } = context.repo;
             const manual = context.eventName === 'workflow_dispatch';
             const number = manual ? null : context.issue.number;
-            const say = (body) => number && github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+            const say = async (body) => {
+              if (!number) return;
+              try {
+                await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+              } catch (e) {
+                core.warning(`Nie udało się dodać komentarza: ${e.message}`);
+              }
+            };
             const stop = async (msg) => { core.setOutput('go', 'false'); core.notice(msg); await say(msg); };
 
             const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: context.actor });
@@ -80,6 +87,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC
+      pull-requests: write
       issues: write
     env:
       SHA: ${{ needs.zgody.outputs.sha }}
@@ -203,15 +211,21 @@ jobs:
             const pr = Number(process.env.PR_NUMBER) || null;
             const sha = process.env.SHA;
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const comment = async (body) => {
+              if (!pr) return;
+              try {
+                await github.rest.issues.createComment({ owner, repo, issue_number: pr, body });
+              } catch (e) {
+                core.warning(`Nie udało się dodać komentarza: ${e.message}`);
+              }
+            };
             if (process.env.OUTCOME === 'success') {
-              if (pr) await github.rest.issues.createComment({ owner, repo, issue_number: pr,
-                body: `Wdrożono \`${sha.slice(0, 7)}\` na produkcję: ${process.env.PROD_URL}\n${run}` });
+              await comment(`Wdrożono \`${sha.slice(0, 7)}\` na produkcję: ${process.env.PROD_URL}\n${run}`);
             } else {
               const { data: issue } = await github.rest.issues.create({ owner, repo,
                 title: `Incydent: nieudane wdrożenie ${sha.slice(0, 7)}`,
                 body: `Wdrożenie \`${sha.slice(0, 7)}\` (uruchomił(a) ${context.actor}) nie powiodło się.\n\nPrzebieg: ${run}\n\n` +
                       `Jeśli wymiana serwerów się rozpoczęła, serwery wróciły do poprzedniej wersji ` +
                       `(automatyczne wycofanie ASG albo krok wycofania). Poprawka powstaje w DEV i przechodzi cały proces od etapu 1.` });
-              if (pr) await github.rest.issues.createComment({ owner, repo, issue_number: pr,
-                body: `Wdrożenie nieudane. Zgłoszono incydent #${issue.number}.\n${run}` });
+              await comment(`Wdrożenie nieudane. Zgłoszono incydent #${issue.number}.\n${run}`);
             }
