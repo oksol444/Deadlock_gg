@@ -33,17 +33,17 @@ jobs:
 
       - name: Instalacja narzędzi
         run: |
-          pip install -r requirements.txt "bandit>=1.8" "pip-audit>=2.7" "checkov>=3.2"
+          pip install -r requirements.txt "bandit[toml]>=1.8" "pip-audit>=2.7" "checkov>=3.2"
           mkdir -p reports
 
       - name: Bandit - błędy bezpieczeństwa w kodzie Python
         id: bandit
         continue-on-error: true
         run: |
-          bandit -r core opgg_project deploy -x core/tests.py,core/migrations -f txt -o reports/bandit.txt || true
-          bandit -r core opgg_project deploy -x core/tests.py,core/migrations -f json -o reports/bandit.json || true
+          bandit -c pyproject.toml -r core opgg_project deploy -x core/tests.py,core/migrations -f txt -o reports/bandit.txt || true
+          bandit -c pyproject.toml -r core opgg_project deploy -x core/tests.py,core/migrations -f json -o reports/bandit.json || true
           # blokuje tylko poziom wysoki
-          bandit -r core opgg_project deploy -x core/tests.py,core/migrations -lll -ii -q
+          bandit -c pyproject.toml -r core opgg_project deploy -x core/tests.py,core/migrations -lll -ii -q
 
       - name: pip-audit - znane podatności w zależnościach
         id: deps
