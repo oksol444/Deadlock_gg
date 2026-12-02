@@ -363,3 +363,193 @@ class LoginRateLimitTests(TestCase):
         })
         self.client.logout()
         self.assertEqual(self.attempt('Dobre1234!').status_code, 302)
+
+
+class DeploymentReadinessTests(TestCase):
+    """Elementy potrzebne do działania za load balancerem i w wielu instancjach."""
+
+    def test_health_check_ignores_allowed_hosts(self):
+        # ALB odpytuje instancję po prywatnym IP, którego nie ma w ALLOWED_HOSTS
+        r = self.client.get('/health/', HTTP_HOST='10.0.1.23:8000')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.content, b'ok')
+
+    def test_health_check_reports_database_failure(self):
+        from unittest import mock
+        with mock.patch('core.middleware.connection.cursor', side_effect=Exception('db down')):
+            r = self.client.get('/health/')
+        self.assertEqual(r.status_code, 503)
+
+    def test_client_ip_behind_load_balancer(self):
+        from django.test import RequestFactory, override_settings
+        from .login_limit import client_ip
+        rf = RequestFactory()
+        # klient podrabia nagłówek; ALB dopisuje prawdziwy adres na końcu
+        request = rf.get('/', HTTP_X_FORWARDED_FOR='6.6.6.6, 83.1.2.3', REMOTE_ADDR='10.0.0.5')
+        with override_settings(LOGIN_TRUSTED_PROXIES=1):
+            self.assertEqual(client_ip(request), '83.1.2.3')
+        with override_settings(LOGIN_TRUSTED_PROXIES=0):  # lokalnie bez proxy: nagłówek ignorowany
+            self.assertEqual(client_ip(request), '10.0.0.5')
+
+    def test_login_limit_per_real_client_behind_alb(self):
+        from django.test import override_settings
+        User.objects.create_user('ala', password='Dobre1234!')
+        with override_settings(LOGIN_TRUSTED_PROXIES=1):
+            for i in range(20):  # atakujący z jednego IP sprawdza 20 kont
+                self.client.post(reverse('login'), {'username': f'u{i}', 'password': 'x'},
+                                 REMOTE_ADDR='10.0.0.5', HTTP_X_FORWARDED_FOR='6.6.6.6')
+            # inny użytkownik za tym samym ALB loguje się normalnie
+            r = self.client.post(reverse('login'), {'username': 'ala', 'password': 'Dobre1234!'},
+                                 REMOTE_ADDR='10.0.0.5', HTTP_X_FORWARDED_FOR='83.1.2.3')
+        self.assertEqual(r.status_code, 302)
+
+    def test_uploaded_image_is_shrunk_before_saving(self):
+        import shutil
+        import tempfile
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from PIL import Image
+        from .models import UserProfile
+
+        buffer = BytesIO()
+        Image.new('RGB', (600, 300), 'red').save(buffer, format='PNG')
+        media = tempfile.mkdtemp()
+        try:
+            with override_settings(MEDIA_ROOT=media):
+                user = User.objects.create_user('img', password='x')
+                profile = UserProfile.objects.create(
+                    user=user, avatar=SimpleUploadedFile('a.png', buffer.getvalue(), content_type='image/png'))
+                profile.avatar.open()
+                self.assertEqual(Image.open(profile.avatar).size, (128, 64))
+                profile.avatar.close()
+                profile.save()  # ponowny zapis bez nowego pliku nie przetwarza obrazu
+        finally:
+            shutil.rmtree(media, ignore_errors=True)
+
+    def test_migrate_safe_and_sync_skip_when_fresh(self):
+        from io import StringIO
+        from django.core.management import call_command
+        call_command('migrate_safe', verbosity=0)
+        Champion.objects.create(name='X', title='t', role='OTHER', winrate=50, hero_id=1,
+                                synced_at=timezone.now())
+        out = StringIO()
+        call_command('sync_deadlock', max_age_hours=12, stdout=out)  # nie łączy się z API
+        self.assertIn('pomijam', out.getvalue())
+
+
+# ---------------------------------------------------------------------------
+# Wymagania haseł, zdjęcia na forum
+# ---------------------------------------------------------------------------
+
+import os
+import shutil
+import tempfile
+from io import BytesIO
+
+from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from PIL import Image
+
+from .models import UserProfile
+
+STRONG = 'Mocne#Haslo42'
+
+
+def register(client, username='nowy', email='nowy@example.com', password=STRONG):
+    return client.post(reverse('register'), {
+        'username': username, 'email': email, 'password1': password, 'password2': password,
+    })
+
+
+class PasswordRequirementTests(TestCase):
+    def assert_rejected(self, password, fragment):
+        r = register(self.client, password=password)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, fragment)
+        self.assertFalse(User.objects.filter(username='nowy').exists())
+
+    def test_weak_passwords_rejected(self):
+        self.assert_rejected('Kr#tkie1', 'co najmniej 10')
+        self.assert_rejected('mocne#haslo42', 'wielką literę')
+        self.assert_rejected('MOCNE#HASLO42', 'małą literę')
+        self.assert_rejected('Mocne#Haslo', 'cyfrę')
+        self.assert_rejected('MocneHaslo42', 'znak specjalny')
+
+    def test_strong_password_creates_active_account_without_email(self):
+        page = self.client.get(reverse('register'))
+        self.assertContains(page, 'co najmniej 10 znaków')
+        r = register(self.client)
+        self.assertRedirects(r, reverse('index'))
+        user = User.objects.get(username='nowy')
+        self.assertTrue(user.is_active)
+        self.assertEqual(int(self.client.session['_auth_user_id']), user.pk)  # od razu zalogowany
+        self.assertTrue(UserProfile.objects.filter(user=user).exists())
+        self.assertEqual(len(mail.outbox), 0)  # żaden e-mail nie jest wysyłany
+
+    def test_duplicate_email_rejected(self):
+        User.objects.create_user('ktos', email='Nowy@Example.com', password=STRONG)
+        r = register(self.client)
+        self.assertContains(r, 'Konto z tym adresem e-mail już istnieje.')
+
+
+def png_bytes(size=(2400, 1200)):
+    buffer = BytesIO()
+    Image.new('RGB', size, 'blue').save(buffer, format='PNG')
+    return buffer.getvalue()
+
+
+class ForumImageTests(BaseDataMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.media = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=self.media)
+        self.override.enable()
+        self.client.force_login(self.user)
+
+    def tearDown(self):
+        self.override.disable()
+        shutil.rmtree(self.media, ignore_errors=True)
+
+    def upload(self, data=None, name='zdjecie.png'):
+        return SimpleUploadedFile(name, data or png_bytes(), content_type='image/png')
+
+    def test_post_with_image_is_resized_and_renamed(self):
+        r = self.client.post(reverse('forum_list'), {
+            'title': 'Ze zdjęciem', 'content': 'Treść', 'image': self.upload()})
+        post = ForumPost.objects.get(title='Ze zdjęciem')
+        self.assertRedirects(r, reverse('forum_detail', args=[post.pk]))
+        self.assertTrue(post.image.name.startswith('forum/'))
+        self.assertNotIn('zdjecie', post.image.name)
+        with Image.open(post.image.path) as img:
+            self.assertEqual(img.size, (1600, 800))
+        self.assertContains(self.client.get(reverse('forum_detail', args=[post.pk])), post.image.url)
+
+    def test_reply_with_image(self):
+        self.client.post(reverse('forum_detail', args=[self.post.pk]),
+                         {'content': 'Odpowiedź', 'image': self.upload(png_bytes((300, 200)))})
+        self.assertTrue(ForumReply.objects.get(content='Odpowiedź').image)
+
+    def test_non_image_rejected(self):
+        r = self.client.post(reverse('forum_list'), {
+            'title': 'Zły plik', 'content': 'x',
+            'image': SimpleUploadedFile('wirus.png', b'to nie jest obraz', content_type='image/png')})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(ForumPost.objects.filter(title='Zły plik').exists())
+
+    @override_settings(FORUM_IMAGE_MAX_MEGAPIXELS=1)
+    def test_too_many_pixels_rejected(self):
+        r = self.client.post(reverse('forum_list'), {
+            'title': 'Ogromne', 'content': 'x', 'image': self.upload(png_bytes((2000, 1000)))})
+        self.assertContains(r, 'za dużą rozdzielczość')
+
+    def test_image_file_removed_on_replace_and_delete(self):
+        post = ForumPost.objects.create(author=self.user, title='T', content='c', image=self.upload())
+        first = post.image.path
+        post.image = self.upload(png_bytes((100, 100)))
+        post.save()
+        self.assertFalse(os.path.exists(first))
+        second = post.image.path
+        post.delete()
+        self.assertFalse(os.path.exists(second))

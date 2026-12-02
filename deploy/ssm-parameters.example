@@ -1,0 +1,16 @@
+# Parametry do utworzenia w AWS Systems Manager -> Parameter Store (ten sam region co EC2).
+# Nazwa parametru = /deadlock/<NAZWA>. Sekrety jako typ "SecureString", reszta "String".
+# Ten plik to tylko lista - NIE wpisuj tu prawdziwych haseł i nie dodawaj ich do gita.
+
+/deadlock/DJANGO_SECRET_KEY            SecureString   (wygeneruj: python -c "import secrets; print(secrets.token_urlsafe(50))")
+/deadlock/DJANGO_ALLOWED_HOSTS         String         aaa.domena.pl
+/deadlock/DJANGO_CSRF_TRUSTED_ORIGINS  String         https://aaa.domena.pl
+/deadlock/DJANGO_TRUSTED_PROXIES       String         1
+/deadlock/DB_HOST                      String         deadlock-db.xxxxxxxx.eu-north-1.rds.amazonaws.com
+/deadlock/DB_NAME                      String         deadlock
+/deadlock/DB_USER                      String         deadlock
+/deadlock/DB_PASSWORD                  SecureString   (hasło ustawione przy tworzeniu RDS)
+/deadlock/AWS_STORAGE_BUCKET_NAME      String         deadlock-media-<twoj-unikalny-sufiks>
+
+# Opcjonalnie, gdy HTTPS na domenie działa poprawnie:
+/deadlock/DJANGO_HSTS_SECONDS          String         31536000

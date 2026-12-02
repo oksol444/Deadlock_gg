@@ -305,7 +305,7 @@ def forum_list(request):
     if request.method == 'POST':
         if not request.user.is_authenticated:
             return redirect('login')
-        form = ForumPostForm(request.POST)
+        form = ForumPostForm(request.POST, request.FILES)
         if form.is_valid():
             post = form.save(commit=False)
             post.author = request.user
@@ -332,7 +332,7 @@ def forum_detail(request, pk):
     if request.method == 'POST':
         if not request.user.is_authenticated:
             return redirect_to_login(request.get_full_path())
-        form = ForumReplyForm(request.POST)
+        form = ForumReplyForm(request.POST, request.FILES)
         if form.is_valid():
             reply = form.save(commit=False)
             reply.author = request.user
@@ -360,7 +360,7 @@ def edit_forum_post(request, pk):
     if not can_modify(request.user, post):
         return HttpResponseForbidden("Brak uprawnień do edycji tego wpisu.")
 
-    form = ForumPostForm(request.POST or None, instance=post)
+    form = ForumPostForm(request.POST or None, request.FILES or None, instance=post)
     if request.method == 'POST' and form.is_valid():
         form.save()
         messages.success(request, "Wpis na forum został zaktualizowany.")
@@ -387,7 +387,7 @@ def edit_forum_reply(request, pk):
     if not can_modify(request.user, reply):
         return HttpResponseForbidden("Brak uprawnień do edycji tej odpowiedzi.")
 
-    form = ForumReplyForm(request.POST or None, instance=reply)
+    form = ForumReplyForm(request.POST or None, request.FILES or None, instance=reply)
     if request.method == 'POST' and form.is_valid():
         form.save()
         messages.success(request, "Odpowiedź została zaktualizowana.")
@@ -442,7 +442,7 @@ def toggle_reaction(request, target, pk, kind):
 # ---------------------------------------------------------------------------
 
 def register_view(request):
-    """Rejestracja nowego konta z hashowaniem PBKDF2 i utworzeniem 14-dniowej sesji."""
+    """Rejestracja nowego konta: hasło sprawdzane walidatorami, hashowanie PBKDF2, sesja 14 dni."""
     if request.user.is_authenticated:
         return redirect('index')
 

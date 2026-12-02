@@ -1,12 +1,96 @@
+import os
+import uuid
+
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
 from django.contrib.contenttypes.models import ContentType
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Avg, Count
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
+from django.utils import timezone
+from io import BytesIO
 from urllib.parse import quote
-from PIL import Image
-import os
+
+from django.core.files.base import ContentFile
+from PIL import Image, ImageOps
+
+from .validators import validate_forum_image
+
+
+def shrink_uploaded_image(field, max_px):
+    """Zmniejsza NOWO wgrany obraz przed zapisem (Pillow).
+
+    Działa niezależnie od magazynu plików (dysk lokalny lub S3) - nie używa ścieżek na dysku,
+    a plik trafia do magazynu tylko raz, już przeskalowany.
+    """
+    if not field or getattr(field, '_committed', True):
+        return  # brak pliku albo plik już zapisany wcześniej - nic do zrobienia
+    field.seek(0)
+    img = Image.open(field)
+    if img.width <= max_px and img.height <= max_px:
+        field.seek(0)
+        return
+    fmt = img.format or 'PNG'
+    img.thumbnail((max_px, max_px))
+    buffer = BytesIO()
+    img.save(buffer, format=fmt)
+    field.save(field.name, ContentFile(buffer.getvalue()), save=False)
+
+
+PHOTO_FORMATS = {'JPEG': 'jpg', 'PNG': 'png', 'WEBP': 'webp', 'GIF': 'gif'}
+
+
+def clean_uploaded_photo(field, max_px):
+    """Przetwarza NOWO wgrane zdjęcie: obraca wg EXIF, zmniejsza i zapisuje od nowa.
+
+    Ponowny zapis usuwa metadane (EXIF z lokalizacją GPS, model aparatu itp.)
+    i ewentualne dane doklejone do pliku - na serwer trafia tylko czysty obraz.
+    """
+    if not field or getattr(field, '_committed', True):
+        return
+    field.seek(0)
+    with Image.open(field) as original:
+        fmt = original.format if original.format in PHOTO_FORMATS else 'PNG'
+        img = ImageOps.exif_transpose(original)  # zdjęcia z telefonu: właściwa orientacja
+        img.thumbnail((max_px, max_px))
+        if fmt == 'JPEG' and img.mode not in ('RGB', 'L'):
+            img = img.convert('RGB')
+        buffer = BytesIO()
+        options = {'quality': 85, 'optimize': True} if fmt in ('JPEG', 'WEBP') else {}
+        img.save(buffer, format=fmt, **options)  # bez parametru exif = bez metadanych
+    field.save(f"photo.{PHOTO_FORMATS[fmt]}", ContentFile(buffer.getvalue()), save=False)
+
+
+def forum_image_path(instance, filename):
+    """Losowa nazwa pliku: nie ujawnia nazwy z dysku użytkownika i nie nadpisuje innych plików."""
+    ext = os.path.splitext(filename)[1].lower() or '.png'
+    return f"forum/{timezone.now():%Y/%m}/{uuid.uuid4().hex}{ext}"
+
+
+FORUM_IMAGE_MAX_PX = 1600
+FORUM_IMAGE_FIELD_OPTIONS = dict(
+    upload_to=forum_image_path, blank=True, null=True, verbose_name="Zdjęcie",
+    validators=[FileExtensionValidator(['jpg', 'jpeg', 'png', 'gif', 'webp']), validate_forum_image],
+    help_text="JPG, PNG, GIF lub WEBP, maks. 5 MB.",
+)
+
+
+class ForumImageMixin(models.Model):
+    """Wspólna obsługa zdjęcia w wątku i odpowiedzi: przetwarzanie i usuwanie starego pliku."""
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        old_name = None
+        if self.pk:
+            old_name = type(self).objects.filter(pk=self.pk).values_list('image', flat=True).first()
+        clean_uploaded_photo(self.image, FORUM_IMAGE_MAX_PX)
+        super().save(*args, **kwargs)
+        if old_name and old_name != (self.image.name or None):
+            self.image.storage.delete(old_name)  # zdjęcie zamienione lub usunięte przy edycji
 
 
 class UserProfile(models.Model):
@@ -16,12 +100,8 @@ class UserProfile(models.Model):
     avatar = models.ImageField(upload_to='avatars/', blank=True, null=True)
 
     def save(self, *args, **kwargs):
+        shrink_uploaded_image(self.avatar, 128)
         super().save(*args, **kwargs)
-        if self.avatar and os.path.exists(self.avatar.path):
-            img = Image.open(self.avatar.path)
-            if img.height > 128 or img.width > 128:
-                img.thumbnail((128, 128))
-                img.save(self.avatar.path)
 
     def __str__(self):
         return self.user.username
@@ -122,12 +202,8 @@ class Champion(models.Model):
         return f"{self.avg_kills} / {self.avg_deaths} / {self.avg_assists}"
 
     def save(self, *args, **kwargs):
+        shrink_uploaded_image(self.custom_icon, 120)
         super().save(*args, **kwargs)
-        if self.custom_icon and os.path.exists(self.custom_icon.path):
-            img = Image.open(self.custom_icon.path)
-            if img.height > 120 or img.width > 120:
-                img.thumbnail((120, 120))
-                img.save(self.custom_icon.path)
 
     def __str__(self):
         return f"{self.name} ({self.get_role_display()} - {self.winrate}%)"
@@ -251,12 +327,13 @@ class Comment(models.Model):
         return f"Komentarz {self.author.username} ({self.created_at:%Y-%m-%d %H:%M})"
 
 
-class ForumPost(models.Model):
+class ForumPost(ForumImageMixin):
     """Wątki na forum dyskusyjnym poświęconym bohaterom i taktykom Deadlock (CRUD)."""
     author = models.ForeignKey(User, on_delete=models.CASCADE, related_name='forum_posts')
     champion = models.ForeignKey(Champion, on_delete=models.SET_NULL, null=True, blank=True, related_name='forum_posts')
     title = models.CharField(max_length=140, verbose_name="Tytuł wątku")
     content = models.TextField(verbose_name="Treść wpisu")
+    image = models.ImageField(**FORUM_IMAGE_FIELD_OPTIONS)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     reactions = GenericRelation(Reaction)
@@ -268,11 +345,12 @@ class ForumPost(models.Model):
         return f"{self.title} ({self.author.username})"
 
 
-class ForumReply(models.Model):
+class ForumReply(ForumImageMixin):
     """Odpowiedź w wątku na forum."""
     post = models.ForeignKey(ForumPost, on_delete=models.CASCADE, related_name='replies')
     author = models.ForeignKey(User, on_delete=models.CASCADE, related_name='forum_replies')
     content = models.TextField(verbose_name="Treść odpowiedzi")
+    image = models.ImageField(**FORUM_IMAGE_FIELD_OPTIONS)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     reactions = GenericRelation(Reaction)
@@ -283,6 +361,14 @@ class ForumReply(models.Model):
 
     def __str__(self):
         return f"Odpowiedź {self.author.username} w '{self.post.title}'"
+
+
+@receiver(post_delete, sender=ForumPost)
+@receiver(post_delete, sender=ForumReply)
+def delete_forum_image_file(sender, instance, **kwargs):
+    """Usunięcie wątku/odpowiedzi usuwa też plik zdjęcia (dysk lub S3)."""
+    if instance.image:
+        instance.image.storage.delete(instance.image.name)
 
 
 class LoginAttempt(models.Model):

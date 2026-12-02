@@ -1,0 +1,12 @@
+[Unit]
+Description=Codzienna synchronizacja Deadlock.gg z API
+
+[Timer]
+# Timer działa na każdej instancji, ale dzięki blokadzie w bazie i --max-age-hours
+# synchronizację wykonuje tylko jedna z nich.
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

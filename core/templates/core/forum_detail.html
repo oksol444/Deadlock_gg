@@ -17,6 +17,9 @@
     </div>
     <p class="muted small">Autor: <strong>{{ post.author.username }}</strong> | {{ post.created_at|date:"Y-m-d H:i" }}</p>
     <p style="margin-top:0.8rem;">{{ post.content|linebreaksbr }}</p>
+    {% if post.image %}
+        <a href="{{ post.image.url }}" target="_blank" rel="noopener"><img src="{{ post.image.url }}" alt="Zdjęcie w wątku {{ post.title }}" class="forum-image" loading="lazy"></a>
+    {% endif %}
     {% include 'core/_reactions.html' with obj=post %}
 </div>
 
@@ -43,6 +46,9 @@
                 {% endif %}
             </div>
             <p class="comment-body">{{ reply.content|linebreaksbr }}</p>
+            {% if reply.image %}
+                <a href="{{ reply.image.url }}" target="_blank" rel="noopener"><img src="{{ reply.image.url }}" alt="Zdjęcie w odpowiedzi {{ reply.author.username }}" class="forum-image" loading="lazy"></a>
+            {% endif %}
             {% include 'core/_reactions.html' with obj=reply %}
         </div>
     {% empty %}
@@ -52,11 +58,13 @@
     {% include 'core/_pagination.html' with anchor='#replies' %}
 
     {% if user.is_authenticated %}
-        <form method="post" style="margin-top:1rem;">
+        <form method="post" enctype="multipart/form-data" style="margin-top:1rem; display:grid; gap:0.5rem;">
             {% csrf_token %}
             {{ form.content.errors }}
             {{ form.content }}
-            <button type="submit" class="btn" style="margin-top:0.5rem;">Odpowiedz</button>
+            <label class="small muted" for="{{ form.image.id_for_label }}">Zdjęcie (opcjonalnie): JPG, PNG, GIF lub WEBP, maks. 5 MB</label>
+            {{ form.image.errors }}{{ form.image }}
+            <button type="submit" class="btn" style="justify-self:start;">Odpowiedz</button>
         </form>
     {% else %}
         <p class="muted" style="margin-top:1rem;"><a href="{% url 'login' %}?next={{ request.path|urlencode }}">Zaloguj się</a>, aby odpowiedzieć.</p>

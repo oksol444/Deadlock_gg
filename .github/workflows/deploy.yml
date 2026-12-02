@@ -1,0 +1,237 @@
+# Etap 4 procesu CI/CD: wdrozenie na produkcje (PROD).
+#
+# Uruchamiane komentarzem "/wdrozenie" pod scalonym pull requestem do main. Wdrozenie startuje dopiero,
+# gdy jednoczesnie:
+#   * pull request ma dwie akceptacje kodu (etap 3) w OSTATNIEJ wersji, od dwoch osob innych niz autor,
+#   * pod PR sa komentarze "/wdrozenie" od dwoch roznych osob z prawem zapisu (nie autora),
+#   * scalony commit jest najnowszym commitem na main (wdrazamy tylko aktualna wersje).
+# Mechanizm komentarzy dziala w kazdym planie GitHuba (wymaganie zatwierdzajacych w Environments
+# jest w repozytoriach prywatnych dostepne tylko w GitHub Enterprise).
+#
+# Po wdrozeniu: oczekiwanie na wymiane serwerow (ASG sam wycofuje nieudana wymiane), test dymny,
+# a przy bledzie wycofanie do poprzedniej wersji i zgloszenie incydentu. Opis: docs/CI_CD.md.
+
+name: Wdrożenie na produkcję
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+env:
+  TERRAFORM_VERSION: "1.17.0"
+  AWS_REGION: eu-north-1
+
+jobs:
+  zgody:
+    name: "Etap 4: kontrola akceptacji i zgód"
+    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/wdrozenie')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    outputs:
+      go: ${{ steps.check.outputs.go }}
+      sha: ${{ steps.check.outputs.sha }}
+      pr: ${{ steps.check.outputs.pr }}
+    steps:
+      - id: check
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const number = context.issue.number;
+            const say = (body) => github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+            const stop = async (msg) => { core.setOutput('go', 'false'); core.notice(msg); await say(msg); };
+
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+            if (!pr.merged || pr.base.ref !== 'main') {
+              return stop('⛔ Wdrożyć można tylko scalony pull request do `main`.');
+            }
+            const { data: main } = await github.rest.repos.getBranch({ owner, repo, branch: 'main' });
+            if (main.commit.sha !== pr.merge_commit_sha) {
+              return stop('⛔ Na `main` jest już nowsza zmiana. Zgodę na wdrożenie daje się pod jej pull requestem.');
+            }
+            const author = pr.user.login;
+
+            // Etap 3: dwie akceptacje kodu w ostatniej wersji PR (każda poprawka unieważnia akceptacje).
+            const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number });
+            const lastDecision = {};
+            for (const r of reviews) {
+              if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state)) lastDecision[r.user.login] = r;
+            }
+            const approvers = Object.values(lastDecision)
+              .filter(r => r.state === 'APPROVED' && r.commit_id === pr.head.sha && r.user.login !== author)
+              .map(r => r.user.login);
+            if (approvers.length < 2) {
+              return stop(`⛔ Brak dwóch akceptacji kodu w ostatniej wersji PR (są: ${approvers.join(', ') || 'brak'}). Wdrożenie zablokowane.`);
+            }
+
+            // Zgoda na wdrożenie: "/wdrozenie" po scaleniu, od dwóch różnych osób z prawem zapisu, nie autora.
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number });
+            if (comments.some(c => (c.body || '').includes(`<!-- wdrozono:${pr.merge_commit_sha} -->`))) {
+              return stop('ℹ️ Ta wersja jest już wdrożona.');
+            }
+            const mergedAt = new Date(pr.merged_at);
+            const consent = new Set();
+            for (const c of comments) {
+              if (!(c.body || '').trim().startsWith('/wdrozenie') || new Date(c.created_at) < mergedAt) continue;
+              if (c.user.type === 'Bot' || c.user.login === author) continue;
+              const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: c.user.login });
+              if (['admin', 'maintain', 'write'].includes(perm.permission)) consent.add(c.user.login);
+            }
+            if (consent.size < 2) {
+              return stop(`🟡 Zgoda na wdrożenie: ${consent.size}/2 (${[...consent].join(', ') || 'brak'}). Potrzebny komentarz \`/wdrozenie\` od drugiej osoby, która nie jest autorem.`);
+            }
+
+            core.setOutput('go', 'true');
+            core.setOutput('sha', pr.merge_commit_sha);
+            core.setOutput('pr', String(number));
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            await say(`🚀 Akceptacje kodu: ${approvers.join(', ')}. Zgody na wdrożenie: ${[...consent].join(', ')}.\nWdrażam \`${pr.merge_commit_sha.slice(0, 7)}\`: ${run}`);
+
+  wdrozenie:
+    name: "Etap 4: wdrożenie na produkcję (PROD)"
+    needs: zgody
+    if: needs.zgody.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    concurrency:
+      group: production # jedno wdrożenie naraz
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # OIDC: tymczasowe poświadczenia AWS bez kluczy w GitHubie
+      issues: write
+    env:
+      SHA: ${{ needs.zgody.outputs.sha }}
+      PROD_URL: ${{ vars.PROD_URL || 'https://aaa.lashdiff.me' }}
+    steps:
+      - name: Kontrola konfiguracji repozytorium
+        run: |
+          if [ -z "${{ vars.AWS_ROLE_ARN }}" ] || [ -z "${{ vars.TF_STATE_BUCKET }}" ]; then
+            echo "::error::Brak zmiennych AWS_ROLE_ARN i TF_STATE_BUCKET w ustawieniach repozytorium (docs/CI_CD.md)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.zgody.outputs.sha }}
+          fetch-depth: 0 # pełna historia - Terraform pakuje kod poleceniem git bundle
+
+      - name: Gałąź main wskazuje wdrażany commit
+        run: git checkout -B main "$SHA"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-session-name: deadlock-deploy-${{ github.run_id }}
+          role-duration-seconds: 7200
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Inicjalizacja Terraform (wspólny stan w S3)
+        working-directory: infra
+        run: |
+          terraform init -input=false -no-color -backend-config=env/backend.hcl \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform state list | grep -qx 'aws_lb.main' || {
+            echo "::error::Stan w S3 nie zawiera infrastruktury produkcyjnej. Najpierw przenieś stan (docs/CI_CD.md)."
+            exit 1
+          }
+
+      - name: Zapamiętanie obecnej wersji serwerów
+        id: prev
+        run: |
+          v=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names deadlock-asg \
+            --query 'AutoScalingGroups[0].LaunchTemplate.Version' --output text)
+          echo "Obecna wersja szablonu: $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Plan zmian
+        working-directory: infra
+        run: |
+          terraform plan -input=false -no-color -var-file=env/prod.tfvars \
+            -var aws_profile= -var app_branch=main -var "app_version=g${SHA::7}" -out=prod.tfplan | tee plan.txt
+          {
+            echo "## Plan wdrożenia \`${SHA::7}\`"
+            echo '```'
+            grep -E '^  # |^Plan:|No changes' plan.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Wdrożenie (terraform apply)
+        working-directory: infra
+        run: terraform apply -input=false -no-color prod.tfplan
+
+      - name: Oczekiwanie na wymianę serwerów
+        id: refresh
+        run: |
+          for i in $(seq 1 120); do
+            st=$(aws autoscaling describe-instance-refreshes --auto-scaling-group-name deadlock-asg \
+              --max-records 1 --query 'InstanceRefreshes[0].Status' --output text)
+            echo "$(date +%T) $st"
+            case "$st" in
+              Successful|None) exit 0 ;;
+              Failed|Cancelled|RollbackSuccessful|RollbackFailed)
+                echo "::error::Wymiana serwerów zakończona statusem $st (ASG wycofuje nieudaną wymianę sam)."
+                exit 1 ;;
+            esac
+            sleep 20
+          done
+          echo "::error::Wymiana serwerów trwa zbyt długo."
+          exit 1
+
+      - name: Test dymny produkcji
+        id: smoke
+        run: |
+          for path in /health/ / /forum/ /register/; do
+            ok=0
+            for i in 1 2 3 4 5; do
+              code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "$PROD_URL$path")
+              if [ "$code" = "200" ]; then ok=1; break; fi
+              sleep 10
+            done
+            echo "$path -> $code"
+            [ "$ok" = 1 ] || { echo "::error::$PROD_URL$path odpowiada kodem $code"; exit 1; }
+          done
+
+      - name: Wycofanie do poprzedniej wersji
+        if: failure() && steps.refresh.outcome == 'success' && steps.smoke.outcome == 'failure'
+        run: |
+          aws autoscaling start-instance-refresh --auto-scaling-group-name deadlock-asg \
+            --desired-configuration '{"LaunchTemplate":{"LaunchTemplateName":"deadlock-lt","Version":"${{ steps.prev.outputs.version }}"}}' \
+            --preferences '{"MinHealthyPercentage":50}'
+          echo "::warning::Uruchomiono wycofanie serwerów do wersji szablonu ${{ steps.prev.outputs.version }}."
+
+      - name: Wynik, incydent i ślad audytowy
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          OUTCOME: ${{ job.status }}
+          PR_NUMBER: ${{ needs.zgody.outputs.pr }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = Number(process.env.PR_NUMBER);
+            const sha = process.env.SHA;
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            if (process.env.OUTCOME === 'success') {
+              await github.rest.issues.createComment({ owner, repo, issue_number: pr,
+                body: `✅ Wdrożono \`${sha.slice(0, 7)}\` na produkcję: ${process.env.PROD_URL}\n${run}\n<!-- wdrozono:${sha} -->` });
+            } else {
+              const { data: issue } = await github.rest.issues.create({ owner, repo,
+                title: `Incydent: nieudane wdrożenie ${sha.slice(0, 7)}`,
+                body: `Wdrożenie z PR #${pr} nie powiodło się.\n\nPrzebieg: ${run}\n\n` +
+                      `Jeśli wymiana serwerów się rozpoczęła, serwery wróciły do poprzedniej wersji ` +
+                      `(automatyczne wycofanie ASG albo krok wycofania). Poprawka powstaje w DEV i przechodzi cały proces od etapu 1.` });
+              await github.rest.issues.createComment({ owner, repo, issue_number: pr,
+                body: `❌ Wdrożenie nieudane. Zgłoszono incydent #${issue.number}.\n${run}` });
+            }

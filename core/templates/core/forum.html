@@ -18,12 +18,14 @@
     {% if user.is_authenticated %}
         <details {% if form.errors %}open{% endif %}>
             <summary class="btn btn-outline">+ Nowy wątek</summary>
-            <form method="post" style="margin-top:1rem; display:grid; gap:0.6rem;">
+            <form method="post" enctype="multipart/form-data" style="margin-top:1rem; display:grid; gap:0.6rem;">
                 {% csrf_token %}
                 {{ form.non_field_errors }}
                 {{ form.title.errors }}{{ form.title }}
                 {{ form.champion }}
                 {{ form.content.errors }}{{ form.content }}
+                <label class="small muted" for="{{ form.image.id_for_label }}">Zdjęcie (opcjonalnie): JPG, PNG, GIF lub WEBP, maks. 5 MB</label>
+                {{ form.image.errors }}{{ form.image }}
                 <button type="submit" class="btn">Opublikuj wątek</button>
             </form>
         </details>
@@ -43,7 +45,12 @@
         Autor: {{ post.author.username }} | {{ post.created_at|date:"Y-m-d H:i" }}
         {% if post.last_reply_at %} | Ostatnia odpowiedź: {{ post.last_reply_at|date:"Y-m-d H:i" }}{% endif %}
     </p>
-    <p style="margin-top:0.6rem;">{{ post.content|truncatechars:280 }}</p>
+    <div class="thread-body">
+        <p>{{ post.content|truncatechars:280 }}</p>
+        {% if post.image %}
+            <a href="{% url 'forum_detail' post.pk %}"><img src="{{ post.image.url }}" alt="Zdjęcie w wątku {{ post.title }}" class="forum-thumb" loading="lazy"></a>
+        {% endif %}
+    </div>
     <div class="thread-foot">
         {% include 'core/_reactions.html' with obj=post %}
         <a href="{% url 'forum_detail' post.pk %}" class="btn btn-outline">Otwórz wątek →</a>

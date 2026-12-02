@@ -1,4 +1,11 @@
+from datetime import timedelta
+
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Max
+from django.utils import timezone
+
+from core.locks import advisory_lock
+from core.models import Champion
 
 from core.deadlock_api import DeadlockAPI, DeadlockAPIError
 from core import sync
@@ -17,8 +24,24 @@ class Command(BaseCommand):
                             choices=['Europe', 'Asia', 'NAmerica', 'SAmerica', 'Oceania'])
         parser.add_argument('--keep-local', action='store_true',
                             help="Nie usuwaj przykładowych danych z seed_data.py.")
+        parser.add_argument('--max-age-hours', type=float, default=None,
+                            help="Pomiń, jeśli dane zsynchronizowano w ciągu ostatnich N godzin "
+                                 "(przydatne przy zadaniu cyklicznym na wielu instancjach).")
 
     def handle(self, *args, **opts):
+        # Tylko jedna instancja naraz; pozostałe od razu kończą.
+        with advisory_lock('sync_deadlock', wait=False) as acquired:
+            if not acquired:
+                self.stdout.write("Synchronizacja trwa już na innej instancji - pomijam.")
+                return
+            if opts['max_age_hours'] is not None:
+                last = Champion.objects.aggregate(t=Max('synced_at'))['t']
+                if last and timezone.now() - last < timedelta(hours=opts['max_age_hours']):
+                    self.stdout.write(f"Dane są aktualne (ostatnia synchronizacja: {last:%Y-%m-%d %H:%M}) - pomijam.")
+                    return
+            self._sync(opts)
+
+    def _sync(self, opts):
         api = DeadlockAPI()
         sections = opts['only'] or ['heroes', 'items', 'builds', 'players']
         log = lambda msg: self.stdout.write(msg)

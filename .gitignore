@@ -20,3 +20,27 @@ media/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Pliki statyczne generowane przez collectstatic
+staticfiles/
+
+# Terraform: stan zawiera hasla (baza, SECRET_KEY) - nigdy do repozytorium
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/terraform.tfvars
+infra/*.tfplan
+infra/crash.log
+infra/*.bundle
+infra/*.log
+infra/plan.txt
+infra/bootstrap/.terraform/
+infra/bootstrap/*.tfstate
+infra/bootstrap/*.tfstate.*
+
+# Konfiguracja srodowisk Terraform (bez sekretow) - wyjatek od regul dla folderu env/
+!infra/env/
+
+# Raporty i pliki tymczasowe pipeline'u CI
+reports/
+gunicorn.pid

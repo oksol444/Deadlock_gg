@@ -38,9 +38,22 @@ def lockout():
 
 
 def client_ip(request):
-    # Celowo tylko REMOTE_ADDR: nagłówek X-Forwarded-For może podać dowolny klient.
-    # Za reverse proxy (nginx itp.) należy ustawić REMOTE_ADDR po stronie proxy/serwera WSGI.
-    return request.META.get('REMOTE_ADDR') if request else None
+    """Adres IP klienta.
+
+    Bez proxy (lokalnie): REMOTE_ADDR. Za load balancerem REMOTE_ADDR to adres ALB, więc
+    wszyscy użytkownicy mieliby wspólny licznik prób. Wtedy (LOGIN_TRUSTED_PROXIES = 1)
+    bierzemy adres, który ALB dopisał na KOŃCU nagłówka X-Forwarded-For. Wcześniejszych
+    pozycji nie ufamy - może je podrobić sam klient, wysyłając własny nagłówek.
+    """
+    if not request:
+        return None
+    trusted = _setting('LOGIN_TRUSTED_PROXIES', 0)
+    forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
+    if trusted > 0 and forwarded:
+        hops = [h.strip() for h in forwarded.split(',') if h.strip()]
+        if len(hops) >= trusted:
+            return hops[-trusted]
+    return request.META.get('REMOTE_ADDR')
 
 
 def _normalize(username):

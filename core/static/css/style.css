@@ -198,5 +198,25 @@ a.page-link:hover { border-color: var(--accent-amber); color: #fff; text-decorat
 .match-list li.win { border-left-color: var(--wr-high); }
 .match-list li.loss { border-left-color: var(--wr-low); }
 
+/* --- Rejestracja / aktywacja konta --- */
+.auth-card { max-width: 460px; margin: 2rem auto; }
+.auth-form { margin-top: 1rem; display: grid; gap: 0.9rem; }
+.auth-form .field { display: grid; gap: 0.3rem; }
+.auth-form input { width: 100%; background: #141518; color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px; padding: 0.45rem 0.6rem; font-size: 0.95rem; }
+.auth-form .helptext { display: none; }
+.pw-rules { list-style: none; display: grid; gap: 0.15rem; font-size: 0.85rem; color: var(--text-muted); }
+.pw-rules li::before { content: "○"; display: inline-block; width: 1.2rem; }
+.pw-rules li.ok { color: var(--wr-high); }
+.pw-rules li.ok::before { content: "✓"; }
+.pw-match.ok { color: var(--wr-high); }
+.pw-match.bad { color: var(--wr-low); }
+
+/* --- Zdjęcia na forum --- */
+input[type="file"] { color: var(--text-muted); font-size: 0.85rem; }
+.forum-image { display: block; max-width: 100%; max-height: 480px; margin-top: 0.8rem; border-radius: 6px; border: 1px solid var(--border-color); }
+.thread-body { display: flex; gap: 1rem; align-items: flex-start; justify-content: space-between; margin-top: 0.6rem; }
+.thread-body p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.forum-thumb { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border-color); flex: none; }
+
 /* --- Błędy formularzy (np. blokada logowania) --- */
 .errorlist.nonfield { background: rgba(231, 76, 60, 0.12); border-left: 4px solid var(--wr-low); padding: 0.6rem 0.8rem; border-radius: 4px; }
