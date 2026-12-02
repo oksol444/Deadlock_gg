@@ -2,7 +2,7 @@
 <!-- Co zmienia ten pull request i dlaczego. Powiązane zadanie lub incydent. -->
 
 ## Lista kontrolna recenzenta
-Dwóch recenzentów (nie autor) sprawdza niezależnie i zatwierdza PR. Approve = zgoda na etapy 1–3.
+Recenzent (nie autor) sprawdza i zatwierdza PR. Approve = zgoda na etapy 1–3.
 
 **Etap 1: statyczna analiza kodu** (job „Etap 1”, artefakt `raport-etap-1-analiza-statyczna`)
 - [ ] Bramka zaliczona: brak błędów wysokich, podatnych zależności i sekretów
@@ -18,4 +18,4 @@ Dwóch recenzentów (nie autor) sprawdza niezależnie i zatwierdza PR. Approve =
 - [ ] Czytelność i testy dla nowej funkcji
 
 ## Wdrożenie (etap 4)
-Po scaleniu dwie osoby inne niż autor piszą pod tym PR komentarz `/wdrozenie`.
+Po scaleniu jedna osoba (może być autor) pisze pod tym PR `/wdrozenie` albo uruchamia Actions → Wdrożenie na produkcję → Run workflow.
