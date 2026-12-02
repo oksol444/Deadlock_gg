@@ -1,14 +1,13 @@
-# Wykrywanie sekretow (gitleaks) - domyslne reguly plus znane, celowe wyjatki.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Celowe wartosci testowe i lokalne, ktore nie sa sekretami produkcji"
+description = "Wartosci testowe i lokalne"
 paths = [
-  '''db\.sqlite3$''',                 # lokalna baza deweloperska (hasla zahashowane PBKDF2)
-  '''core/tests\.py$''',              # hasla kont testowych
-  '''\.github/workflows/ci\.yml$''',  # haslo jednorazowej bazy PostgreSQL w CI
+  '''db\.sqlite3$''',
+  '''core/tests\.py$''',
+  '''\.github/workflows/ci\.yml$''',
 ]
 regexes = [
-  '''django-insecure-deadlock-bsiaw-lab-prototype-key''',  # klucz tylko dla trybu lokalnego; produkcja go odrzuca
+  '''django-insecure-deadlock-bsiaw-lab-prototype-key''',
 ]

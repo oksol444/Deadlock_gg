@@ -5,8 +5,7 @@ from core.locks import advisory_lock
 
 
 class Command(BaseCommand):
-    help = ("Uruchamia migracje pod blokadą w bazie - bezpieczne przy starcie wielu instancji naraz "
-            "(pierwsza wykonuje migracje, pozostałe czekają i widzą, że nie ma już nic do zrobienia).")
+    help = "Migracje pod blokadą w bazie (bezpieczne przy starcie wielu instancji)."
 
     def handle(self, *args, **options):
         with advisory_lock('migrate', wait=True):

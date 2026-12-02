@@ -1,11 +1,4 @@
-# Pipeline CI (etapy 1-2 procesu CI/CD) - uruchamiany dla kazdego pull requesta do main.
-#
-#   Etap 1: statyczna analiza kodu   -> raport "raport-etap-1-analiza-statyczna"
-#   Etap 2: dynamiczna weryfikacja   -> raport "raport-etap-2-weryfikacja-dynamiczna"
-#           (tymczasowe srodowisko DEV: aplikacja + PostgreSQL na czas testow, potem usuwane)
-#
-# Etap 3 (akceptacja kodu) to przeglad pull requesta przez dwie osoby, a etap 4 (wdrozenie)
-# workflow deploy.yml. Opis calego procesu: docs/CI_CD.md.
+# Etapy 1-2 procesu CI/CD dla pull requestow do main (opis: docs/CI_CD.md).
 
 name: CI
 
@@ -19,14 +12,13 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true # nowy commit w PR = stary przebieg nieaktualny
+  cancel-in-progress: true
 
 env:
   PYTHON_VERSION: "3.12"
   TERRAFORM_VERSION: "1.17.0"
 
 jobs:
-  # ---------------------------------------------------------------------------------------
   sast:
     name: "Etap 1: statyczna analiza kodu"
     runs-on: ubuntu-24.04
@@ -50,7 +42,7 @@ jobs:
         run: |
           bandit -r core opgg_project deploy -x core/tests.py,core/migrations -f txt -o reports/bandit.txt || true
           bandit -r core opgg_project deploy -x core/tests.py,core/migrations -f json -o reports/bandit.json || true
-          # blokuje tylko poziom wysoki; średnie zgłoszenia ocenia dwóch recenzentów
+          # blokuje tylko poziom wysoki
           bandit -r core opgg_project deploy -x core/tests.py,core/migrations -lll -ii -q
 
       - name: pip-audit - znane podatności w zależnościach
@@ -110,7 +102,7 @@ jobs:
       - name: Podsumowanie etapu 1
         if: always()
         run: |
-          s() { [ "$1" = "success" ] && echo "✅ zaliczone" || echo "❌ **blokuje**"; }
+          s() { [ "$1" = "success" ] && echo "zaliczone" || echo "**blokuje**"; }
           {
             echo "## Etap 1: statyczna analiza kodu"
             echo ""
@@ -121,9 +113,9 @@ jobs:
             echo "| Gitleaks (sekrety w kodzie) | $(s '${{ steps.secrets.outcome }}') |"
             echo "| Django check --deploy | $(s '${{ steps.django.outcome }}') |"
             echo "| Terraform fmt / validate / test | $(s '${{ steps.terraform.outcome }}') |"
-            echo "| Checkov (infrastruktura) | ℹ️ informacyjnie, ocenia dwóch recenzentów |"
+            echo "| Checkov (infrastruktura) | informacyjnie |"
             echo ""
-            echo "Pełny raport: artefakt **raport-etap-1-analiza-statyczna**. Zgłoszenia średnie i Checkov ocenia dwóch recenzentów przy akceptacji PR."
+            echo "Pełny raport: artefakt **raport-etap-1-analiza-statyczna**."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v5
@@ -145,14 +137,13 @@ jobs:
           done
           echo "Etap 1 zaliczony."
 
-  # ---------------------------------------------------------------------------------------
   dast:
     name: "Etap 2: dynamiczna weryfikacja"
-    needs: sast # bez zaliczonego etapu 1 etap 2 się nie zaczyna
+    needs: sast
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
-    # Tymczasowe środowisko DEV: osobna baza PostgreSQL tylko z danymi testowymi.
+    # tymczasowe DEV: PostgreSQL z danymi testowymi
     services:
       postgres:
         image: postgres:17
@@ -237,7 +228,7 @@ jobs:
       - name: Podsumowanie etapu 2
         if: always()
         run: |
-          s() { [ "$1" = "success" ] && echo "✅ zaliczone" || echo "❌ **blokuje**"; }
+          s() { [ "$1" = "success" ] && echo "zaliczone" || echo "**blokuje**"; }
           {
             echo "## Etap 2: dynamiczna weryfikacja (tymczasowe środowisko DEV)"
             echo ""

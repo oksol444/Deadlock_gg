@@ -20,13 +20,9 @@ from .validators import validate_forum_image
 
 
 def shrink_uploaded_image(field, max_px):
-    """Zmniejsza NOWO wgrany obraz przed zapisem (Pillow).
-
-    Działa niezależnie od magazynu plików (dysk lokalny lub S3) - nie używa ścieżek na dysku,
-    a plik trafia do magazynu tylko raz, już przeskalowany.
-    """
+    """Zmniejsza nowo wgrany obraz (działa z dyskiem i S3)."""
     if not field or getattr(field, '_committed', True):
-        return  # brak pliku albo plik już zapisany wcześniej - nic do zrobienia
+        return
     field.seek(0)
     img = Image.open(field)
     if img.width <= max_px and img.height <= max_px:
@@ -43,28 +39,23 @@ PHOTO_FORMATS = {'JPEG': 'jpg', 'PNG': 'png', 'WEBP': 'webp', 'GIF': 'gif'}
 
 
 def clean_uploaded_photo(field, max_px):
-    """Przetwarza NOWO wgrane zdjęcie: obraca wg EXIF, zmniejsza i zapisuje od nowa.
-
-    Ponowny zapis usuwa metadane (EXIF z lokalizacją GPS, model aparatu itp.)
-    i ewentualne dane doklejone do pliku - na serwer trafia tylko czysty obraz.
-    """
+    """Zmniejsza nowe zdjęcie i zapisuje je od nowa, bez metadanych EXIF."""
     if not field or getattr(field, '_committed', True):
         return
     field.seek(0)
     with Image.open(field) as original:
         fmt = original.format if original.format in PHOTO_FORMATS else 'PNG'
-        img = ImageOps.exif_transpose(original)  # zdjęcia z telefonu: właściwa orientacja
+        img = ImageOps.exif_transpose(original)
         img.thumbnail((max_px, max_px))
         if fmt == 'JPEG' and img.mode not in ('RGB', 'L'):
             img = img.convert('RGB')
         buffer = BytesIO()
         options = {'quality': 85, 'optimize': True} if fmt in ('JPEG', 'WEBP') else {}
-        img.save(buffer, format=fmt, **options)  # bez parametru exif = bez metadanych
+        img.save(buffer, format=fmt, **options)
     field.save(f"photo.{PHOTO_FORMATS[fmt]}", ContentFile(buffer.getvalue()), save=False)
 
 
 def forum_image_path(instance, filename):
-    """Losowa nazwa pliku: nie ujawnia nazwy z dysku użytkownika i nie nadpisuje innych plików."""
     ext = os.path.splitext(filename)[1].lower() or '.png'
     return f"forum/{timezone.now():%Y/%m}/{uuid.uuid4().hex}{ext}"
 
@@ -78,8 +69,6 @@ FORUM_IMAGE_FIELD_OPTIONS = dict(
 
 
 class ForumImageMixin(models.Model):
-    """Wspólna obsługa zdjęcia w wątku i odpowiedzi: przetwarzanie i usuwanie starego pliku."""
-
     class Meta:
         abstract = True
 
@@ -90,11 +79,10 @@ class ForumImageMixin(models.Model):
         clean_uploaded_photo(self.image, FORUM_IMAGE_MAX_PX)
         super().save(*args, **kwargs)
         if old_name and old_name != (self.image.name or None):
-            self.image.storage.delete(old_name)  # zdjęcie zamienione lub usunięte przy edycji
+            self.image.storage.delete(old_name)
 
 
 class UserProfile(models.Model):
-    """Rozszerzenie tabeli użytkowników o awatar przeskalowywany przez Pillow."""
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
     summoner_name = models.CharField(max_length=60, blank=True, verbose_name="Nick gracza Deadlock")
     avatar = models.ImageField(upload_to='avatars/', blank=True, null=True)
@@ -107,12 +95,7 @@ class UserProfile(models.Model):
         return self.user.username
 
 
-# ---------------------------------------------------------------------------
-# Reakcje (emoji) – wspólne dla komentarzy, wątków i odpowiedzi na forum
-# ---------------------------------------------------------------------------
-
 class Reaction(models.Model):
-    """Reakcja emoji użytkownika na dowolny obiekt (komentarz, wątek, odpowiedź)."""
     KIND_CHOICES = [
         ('like', '👍'),
         ('love', '❤️'),
@@ -143,7 +126,6 @@ class Reaction(models.Model):
 
 
 class Champion(models.Model):
-    """Bohaterowie Deadlocka synchronizowani z api.deadlock-api.com."""
     ROLE_CHOICES = [
         ('MARKSMAN', 'Marksman (Strzelec)'),
         ('MYSTIC', 'Mystic (Spirit)'),
@@ -210,7 +192,6 @@ class Champion(models.Model):
 
 
 class Item(models.Model):
-    """Przedmioty z The Curiosity Shop (Weapon / Vitality / Spirit) z API."""
     SLOT_CHOICES = [
         ('WEAPON', 'Weapon'),
         ('VITALITY', 'Vitality'),
@@ -242,7 +223,6 @@ class Item(models.Model):
 
 
 class Build(models.Model):
-    """Buildy bohaterów – pobierane z oficjalnego systemu buildów gry (przez API)."""
     api_build_id = models.PositiveIntegerField(unique=True, null=True, blank=True, verbose_name="ID buildu w grze")
     champion = models.ForeignKey(Champion, on_delete=models.CASCADE, related_name='builds')
     title = models.CharField(max_length=200, verbose_name="Nazwa buildu")
@@ -267,7 +247,6 @@ class Build(models.Model):
 
 
 class BuildRating(models.Model):
-    """Ocena buildu w skali 1-5 gwiazdek (jedna ocena na użytkownika)."""
     build = models.ForeignKey(Build, on_delete=models.CASCADE, related_name='ratings')
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='build_ratings')
     score = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
@@ -285,7 +264,6 @@ class BuildRating(models.Model):
 
 
 class Summoner(models.Model):
-    """Profil gracza z rankingu Deadlocka (leaderboard + historia meczów z API)."""
     account_id = models.PositiveBigIntegerField(unique=True, null=True, blank=True, verbose_name="SteamID3")
     name = models.CharField(max_length=60, verbose_name="Nazwa gracza")
     tagline = models.CharField(max_length=10, default="EU")
@@ -311,7 +289,6 @@ class Summoner(models.Model):
 
 
 class Comment(models.Model):
-    """Komentarze pod buildami bohaterów oraz na profilach graczy (CRUD)."""
     author = models.ForeignKey(User, on_delete=models.CASCADE, related_name='comments')
     build = models.ForeignKey(Build, on_delete=models.CASCADE, related_name='comments', null=True, blank=True)
     summoner = models.ForeignKey(Summoner, on_delete=models.CASCADE, related_name='comments', null=True, blank=True)
@@ -328,7 +305,6 @@ class Comment(models.Model):
 
 
 class ForumPost(ForumImageMixin):
-    """Wątki na forum dyskusyjnym poświęconym bohaterom i taktykom Deadlock (CRUD)."""
     author = models.ForeignKey(User, on_delete=models.CASCADE, related_name='forum_posts')
     champion = models.ForeignKey(Champion, on_delete=models.SET_NULL, null=True, blank=True, related_name='forum_posts')
     title = models.CharField(max_length=140, verbose_name="Tytuł wątku")
@@ -346,7 +322,6 @@ class ForumPost(ForumImageMixin):
 
 
 class ForumReply(ForumImageMixin):
-    """Odpowiedź w wątku na forum."""
     post = models.ForeignKey(ForumPost, on_delete=models.CASCADE, related_name='replies')
     author = models.ForeignKey(User, on_delete=models.CASCADE, related_name='forum_replies')
     content = models.TextField(verbose_name="Treść odpowiedzi")
@@ -366,13 +341,11 @@ class ForumReply(ForumImageMixin):
 @receiver(post_delete, sender=ForumPost)
 @receiver(post_delete, sender=ForumReply)
 def delete_forum_image_file(sender, instance, **kwargs):
-    """Usunięcie wątku/odpowiedzi usuwa też plik zdjęcia (dysk lub S3)."""
     if instance.image:
         instance.image.storage.delete(instance.image.name)
 
 
 class LoginAttempt(models.Model):
-    """Dziennik prób logowania – podstawa limitu nieudanych prób (ochrona przed brute force)."""
     username = models.CharField(max_length=150, db_index=True, verbose_name="Login (wpisany)")
     ip_address = models.GenericIPAddressField(null=True, blank=True, db_index=True, verbose_name="Adres IP")
     successful = models.BooleanField(default=False, verbose_name="Udana")

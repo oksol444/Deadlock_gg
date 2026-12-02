@@ -1,5 +1,4 @@
-// Podpowiedzi wymagań hasła na stronie rejestracji. Ostatecznie hasło i tak sprawdza serwer
-// (AUTH_PASSWORD_VALIDATORS). Osobny plik zamiast skryptu w HTML - polityka CSP blokuje skrypty inline.
+// Podpowiedzi wymagań hasła (hasło i tak sprawdza serwer).
 (function () {
     var pw = document.getElementById('id_password1');
     var pw2 = document.getElementById('id_password2');

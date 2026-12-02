@@ -1,5 +1,4 @@
-# --- Launch Template --------------------------------------------------------------
-# Przepis na serwer aplikacji: obraz AMI, typ instancji, zapora, rola IAM i skrypt startowy.
+# Launch Template
 
 resource "aws_launch_template" "app" {
   name                   = "${local.name}-lt"
@@ -13,13 +12,13 @@ resource "aws_launch_template" "app" {
   }
 
   network_interfaces {
-    associate_public_ip_address = true # tylko do ruchu wychodzacego; wejscie blokuje Security Group
+    associate_public_ip_address = true # tylko ruch wychodzacy
     security_groups             = [aws_security_group.app.id]
     delete_on_termination       = true
   }
 
   metadata_options {
-    http_tokens                 = "required" # IMDSv2 - ochrona danych logowania roli przed atakami SSRF
+    http_tokens                 = "required" # IMDSv2
     http_endpoint               = "enabled"
     http_put_response_hop_limit = 1
   }
@@ -28,8 +27,7 @@ resource "aws_launch_template" "app" {
     enabled = var.detailed_monitoring
   }
 
-  # Skrypt startowy z repozytorium + skrot konfiguracji (zmiana ustawien w SSM => nowa wersja
-  # szablonu => wymiana serwerow, zeby wczytaly nowe wartosci).
+  # skrot konfiguracji: zmiana w SSM = nowa wersja szablonu
   user_data = base64encode("${replace(file("${path.module}/../deploy/user-data.sh"), "\r\n", "\n")}\n# config: ${local.config_hash}\n")
 
   tag_specifications {
@@ -43,9 +41,7 @@ resource "aws_launch_template" "app" {
   }
 }
 
-# --- Auto Scaling Group -----------------------------------------------------------
-# Utrzymuje zadana liczbe zdrowych serwerow w dwoch strefach, wymienia niesprawne
-# (wg health checkow load balancera) i skaluje liczbe instancji wg obciazenia CPU.
+# Auto Scaling Group
 
 resource "aws_autoscaling_group" "app" {
   name                = "${local.name}-asg"
@@ -60,16 +56,14 @@ resource "aws_autoscaling_group" "app" {
   }
 
   target_group_arns         = [aws_lb_target_group.app.arn]
-  health_check_type         = "ELB" # niesprawna = nie odpowiada na /health/, a nie tylko "wylaczona"
+  health_check_type         = "ELB"
   health_check_grace_period = 300
   default_instance_warmup   = 180
 
-  # terraform apply konczy sie dopiero, gdy serwery odpowiadaja load balancerowi.
   wait_for_elb_capacity     = var.asg_min_size
   wait_for_capacity_timeout = "15m"
 
-  # Nowy obraz lub konfiguracja: wymiana serwerow partiami, min. polowa caly czas obsluguje ruch.
-  # Gdy nowe serwery nie przejda health checku, ASG sam wraca do poprzedniej wersji (auto_rollback).
+  # wymiana partiami; nieudana wraca do poprzedniej wersji
   instance_refresh {
     strategy = "Rolling"
     preferences {
@@ -87,10 +81,9 @@ resource "aws_autoscaling_group" "app" {
   }
 
   lifecycle {
-    ignore_changes = [desired_capacity] # liczba instancji nalezy do polityki skalowania
+    ignore_changes = [desired_capacity] # ustala polityka skalowania
   }
 
-  # Serwer przy starcie czyta konfiguracje z SSM i laczy sie z baza - musza juz istniec.
   depends_on = [
     aws_ssm_parameter.config,
     aws_ssm_parameter.django_secret_key,
@@ -105,8 +98,7 @@ resource "aws_autoscaling_group" "app" {
   ]
 }
 
-# Skalowanie "target tracking": ASG sam dobiera liczbe instancji, zeby srednie CPU
-# trzymalo sie celu (jak termostat).
+# Skalowanie wg sredniego CPU (target tracking)
 resource "aws_autoscaling_policy" "cpu" {
   name                   = "${local.name}-cpu-target"
   autoscaling_group_name = aws_autoscaling_group.app.name

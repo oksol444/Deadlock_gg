@@ -1,13 +1,5 @@
-# --- Baza danych: RDS PostgreSQL ---------------------------------------------------
-# Jedna wspolna baza dla wszystkich serwerow aplikacji (dane, sesje logowania, limit prob
-# logowania, blokady migracji). Dzieki temu serwery sa bezstanowe i mozna je dowolnie
-# dodawac i usuwac.
-#
-# Gotowosc do skalowania:
-#   * dysk rosnie sam (max_allocated_storage),
-#   * wiekszy serwer = zmiana db_instance_class (skalowanie pionowe),
-#   * db_multi_az = true daje zapasowa kopie w drugiej strefie z automatycznym przelaczeniem,
-#   * repliki do odczytu mozna dodac zasobem aws_db_instance z replicate_source_db.
+# Baza RDS PostgreSQL
+# Skalowanie: max_allocated_storage, db_instance_class, db_multi_az, repliki odczytu.
 
 resource "aws_db_subnet_group" "main" {
   name       = "${local.name}-db-subnets"
@@ -47,8 +39,7 @@ resource "aws_db_instance" "main" {
   backup_retention_period = 1
   copy_tags_to_snapshot   = true
 
-  # Srodowisko studenckie: 'terraform destroy' ma usuwac wszystko bez pytan.
-  # W produkcji: deletion_protection = true i skip_final_snapshot = false.
+  # srodowisko studenckie - w produkcji deletion_protection = true
   deletion_protection       = false
   skip_final_snapshot       = var.db_skip_final_snapshot
   final_snapshot_identifier = var.db_skip_final_snapshot ? null : "${local.name}-db-final"

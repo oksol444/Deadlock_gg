@@ -1,9 +1,8 @@
-"""Walidatory: złożoność hasła i bezpieczne zdjęcia wgrywane na forum."""
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from PIL import Image
 
-# Wymagania hasła - ta sama lista jest pokazywana na stronie rejestracji (podpowiedzi na żywo).
+# Ta sama lista jest w register.html.
 PASSWORD_RULES = [
     ('lower', "małą literę", lambda c: c.islower()),
     ('upper', "wielką literę", lambda c: c.isupper()),
@@ -13,11 +12,7 @@ PASSWORD_RULES = [
 
 
 class PasswordComplexityValidator:
-    """Hasło musi zawierać małą i wielką literę, cyfrę oraz znak specjalny.
-
-    Uzupełnia wbudowane walidatory Django (minimalna długość, popularne hasła,
-    same cyfry, podobieństwo do loginu/e-maila) - patrz AUTH_PASSWORD_VALIDATORS.
-    """
+    """Mała i wielka litera, cyfra i znak specjalny."""
 
     def validate(self, password, user=None):
         missing = [label for _, label, test in PASSWORD_RULES if not any(test(c) for c in password)]
@@ -33,12 +28,7 @@ class PasswordComplexityValidator:
 
 
 def validate_forum_image(file):
-    """Limit rozmiaru pliku i liczby pikseli zdjęcia.
-
-    Rozmiar pliku nie wystarczy: mały plik PNG może mieć np. 20000 x 20000 px i po
-    rozpakowaniu zająć gigabajty pamięci (tzw. decompression bomb). Sprawdzamy więc
-    wymiary z nagłówka obrazu, zanim Pillow zacznie go przetwarzać.
-    """
+    """Limit rozmiaru i liczby pikseli (ochrona przed decompression bomb)."""
     max_mb = getattr(settings, 'FORUM_IMAGE_MAX_MB', 5)
     if file.size > max_mb * 1024 * 1024:
         raise ValidationError("Zdjęcie jest za duże (maks. %(mb)s MB).", code='image_too_large',
@@ -47,7 +37,7 @@ def validate_forum_image(file):
     max_mp = getattr(settings, 'FORUM_IMAGE_MAX_MEGAPIXELS', 40)
     try:
         file.seek(0)
-        with Image.open(file) as img:  # czyta tylko nagłówek, nie dekoduje całego obrazu
+        with Image.open(file) as img:  # czyta tylko nagłówek
             width, height = img.size
     except Exception:
         raise ValidationError("Plik nie jest prawidłowym obrazem.", code='invalid_image')

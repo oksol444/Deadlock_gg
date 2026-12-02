@@ -1,4 +1,4 @@
-# Testy logiki konfiguracji bez konta AWS (podstawiony dostawca).  Uruchomienie: terraform test
+# terraform test (bez konta AWS)
 
 mock_provider "aws" {
   override_data {
@@ -21,7 +21,7 @@ mock_provider "aws" {
 
 mock_provider "random" {}
 
-# Wartosci domyslne testow - niezalezne od lokalnego terraform.tfvars.
+# niezalezne od terraform.tfvars
 variables {
   domain_name        = ""
   enable_https       = false

@@ -24,7 +24,7 @@ Thumbs.db
 # Pliki statyczne generowane przez collectstatic
 staticfiles/
 
-# Terraform: stan zawiera hasla (baza, SECRET_KEY) - nigdy do repozytorium
+# Terraform (stan zawiera hasla)
 infra/.terraform/
 infra/*.tfstate
 infra/*.tfstate.*
@@ -38,9 +38,9 @@ infra/bootstrap/.terraform/
 infra/bootstrap/*.tfstate
 infra/bootstrap/*.tfstate.*
 
-# Konfiguracja srodowisk Terraform (bez sekretow) - wyjatek od regul dla folderu env/
+# infra/env bez sekretow
 !infra/env/
 
-# Raporty i pliki tymczasowe pipeline'u CI
+# CI
 reports/
 gunicorn.pid

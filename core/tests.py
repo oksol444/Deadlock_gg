@@ -438,9 +438,7 @@ class DeploymentReadinessTests(TestCase):
         self.assertIn('pomijam', out.getvalue())
 
 
-# ---------------------------------------------------------------------------
 # Wymagania haseł, zdjęcia na forum
-# ---------------------------------------------------------------------------
 
 import os
 import shutil

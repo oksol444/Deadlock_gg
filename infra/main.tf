@@ -1,9 +1,4 @@
-# Deadlock.gg - infrastruktura AWS jako kod (Terraform).
-#
-#   Internet --HTTPS--> ALB (certyfikat ACM) --HTTP:8000--> EC2 w Auto Scaling Group --> RDS PostgreSQL
-#                                                            (Launch Template + wlasny AMI)   S3, SSM
-#
-# Uzycie:  terraform init  ->  terraform plan  ->  terraform apply      (usuwanie: terraform destroy)
+# Deadlock.gg na AWS: ALB (ACM) -> EC2 w Auto Scaling Group -> RDS PostgreSQL
 
 terraform {
   required_version = ">= 1.6"
@@ -19,10 +14,7 @@ terraform {
     }
   }
 
-  # Wspolny stan w S3 (szyfrowany, wersjonowany, z blokada) - korzysta z niego zespol i pipeline CI/CD.
-  # Nazwa bucketu jest podawana przy init, bo zawiera numer konta:
-  #   terraform init -backend-config=env/backend.hcl -backend-config="bucket=<bucket z infra/bootstrap>"
-  # Bucket i role dla GitHub Actions tworzy jednorazowo konfiguracja infra/bootstrap.
+  # terraform init -backend-config=env/backend.hcl -backend-config="bucket=<bucket z infra/bootstrap>"
   backend "s3" {}
 }
 
@@ -30,7 +22,6 @@ provider "aws" {
   region  = var.region
   profile = var.aws_profile != "" ? var.aws_profile : null
 
-  # Kazdy zasob dostaje te tagi - latwo znalezc i policzyc koszty calego srodowiska.
   default_tags {
     tags = {
       Project   = var.project
@@ -48,13 +39,13 @@ data "aws_availability_zones" "available" {
 locals {
   name = var.project
 
-  # Dwie strefy dostepnosci (AZ): ALB wymaga min. 2, a awaria jednej nie wylacza strony.
+  # ALB wymaga min. 2 stref
   azs = slice(data.aws_availability_zones.available.names, 0, 2)
 
   has_domain   = var.domain_name != ""
   https_active = local.has_domain && var.enable_https
 
-  # Sciezka parametrow jest na stale wpisana w deploy/load_ssm_env.py na serwerach.
+  # jak w deploy/load_ssm_env.py
   ssm_prefix = "/deadlock/"
 }
 

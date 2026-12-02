@@ -1,14 +1,4 @@
-"""Ocena raportu OWASP ZAP wedlug progow z procesu CI/CD.
-
-  * wysokie ryzyko (High)   -> blokuje zmiane,
-  * srednie ryzyko (Medium) -> nie blokuje automatycznie, decyduja obaj recenzenci,
-  * niskie / informacyjne    -> tylko w raporcie.
-
-Wyjatki (falszywe alarmy) sa w pliku ci/zap-wyjatki.txt. Kazda zmiana tego pliku przechodzi
-przeglad dwoch osob, wiec wyjatek tez wymaga zgody obu recenzentow.
-
-Uzycie: python ci/check_zap.py reports/zap.json
-"""
+"""Ocena raportu OWASP ZAP: ryzyko wysokie blokuje (wyjatki w ci/zap-wyjatki.txt)."""
 import json
 import os
 import sys

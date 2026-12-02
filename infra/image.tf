@@ -1,28 +1,15 @@
-# --- Obraz systemu (AMI) -----------------------------------------------------------
-# "Golden AMI": jedna instancja pomocnicza instaluje system, Pythona, kod aplikacji i uslugi
-# systemd (deploy/setup_instance.sh), po czym sama sie wylacza. Z jej dysku powstaje obraz,
-# z ktorego Auto Scaling Group uruchamia identyczne serwery w ok. minute - bez instalowania
-# czegokolwiek przy starcie. Obraz nie zawiera sekretow (te sa w SSM Parameter Store).
-#
-# Nowa wersja aplikacji: zmien app_version (np. "v2") -> terraform apply buduje nowy obraz
-# i wymienia serwery po kolei, bez przerwy w dzialaniu strony.
+# Obraz AMI z aplikacja. Nowa app_version = nowy obraz i wymiana serwerow.
 
-# Aktualny oficjalny obraz Ubuntu 24.04 LTS (publikowany przez Canonical w SSM).
+# Ubuntu 24.04 LTS (Canonical)
 data "aws_ssm_parameter" "ubuntu" {
   name = "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
 }
 
-# --- Paczka z kodem aplikacji w S3 ------------------------------------------------------
-# Repozytorium na GitHubie jest prywatne, wiec serwery nie pobieraja kodu z GitHuba.
-# Terraform pakuje wskazana galaz z lokalnego repozytorium (git bundle - pelna historia
-# w jednym pliku) i wysyla ja do S3. Instancja budujaca pobiera paczke na uprawnieniach
-# swojej roli IAM - kod nie musi byc publiczny, a na serwerze nie ma zadnych hasel do GitHuba.
-# Paczka zawiera ZATWIERDZONE (commit) zmiany lokalnej galezi app_branch.
+# Kod aplikacji (git bundle z app_branch) przez S3 - repozytorium jest prywatne.
 
 locals {
   bundle_key = "releases/app-${var.app_version}.bundle"
-  # Lokalnie: profil z "aws login". W CI (GitHub Actions) profil jest pusty - poswiadczenia
-  # pochodza z roli IAM przyjetej przez OIDC (zmienne srodowiskowe).
+  # w CI profil jest pusty (rola przez OIDC)
   aws_cli_profile = var.aws_profile != "" ? "--profile ${var.aws_profile}" : ""
 }
 
@@ -30,8 +17,7 @@ resource "terraform_data" "app_bundle" {
   triggers_replace = [var.app_version, var.app_branch]
 
   provisioner "local-exec" {
-    # Uruchamiane z katalogu glownego repozytorium; bez cudzyslowow (cmd w Windows przekazuje
-    # je doslownie), dlatego sciezki nie moga zawierac spacji.
+    # bez cudzyslowow (cmd w Windows) - sciezki bez spacji
     working_dir = "${path.module}/.."
     command     = "git bundle create infra/app-${var.app_version}.bundle ${var.app_branch} && aws s3 cp infra/app-${var.app_version}.bundle s3://${aws_s3_bucket.media.bucket}/${local.bundle_key} --only-show-errors --region ${var.region} ${local.aws_cli_profile}"
   }
@@ -62,9 +48,7 @@ locals {
     rm -rf /tmp/src /tmp/app.bundle
     cloud-init clean --logs || true
 
-    # Wylaczenie = sygnal dla Terraform, ze instalacja sie udala i mozna robic obraz.
-    # Przy bledzie skrypt konczy sie wczesniej, instancja zostaje wlaczona, a terraform apply
-    # zglasza przekroczenie czasu (log do wgladu przez Session Manager).
+    # wylaczenie = instalacja udana
     shutdown -h now
   EOT
 }
@@ -80,7 +64,7 @@ resource "aws_instance" "builder" {
   instance_initiated_shutdown_behavior = "stop"
 
   user_data                   = local.builder_user_data
-  user_data_replace_on_change = true # zmiana wersji/galezi => nowa instancja => nowy obraz
+  user_data_replace_on_change = true
 
   metadata_options {
     http_tokens   = "required" # IMDSv2
@@ -96,13 +80,11 @@ resource "aws_instance" "builder" {
   tags = { Name = "${local.name}-ami-builder-${var.app_version}" }
 
   lifecycle {
-    # Nowsze wydanie Ubuntu nie przebudowuje obrazu samo z siebie - robi to tylko zmiana app_version.
-    # Wylaczona instancja traci publiczny IP - to nie jest zmiana konfiguracji.
+    # obraz przebudowuje tylko nowa app_version
     ignore_changes       = [ami, associate_public_ip_address]
-    replace_triggered_by = [terraform_data.app_bundle] # nowa paczka kodu => nowy obraz
+    replace_triggered_by = [terraform_data.app_bundle]
   }
 
-  # Instancja potrzebuje trasy do internetu i paczki z kodem w S3, zanim zacznie instalacje.
   depends_on = [
     aws_route_table_association.public,
     aws_vpc_security_group_egress_rule.builder_out,
@@ -111,7 +93,7 @@ resource "aws_instance" "builder" {
   ]
 }
 
-# Czeka, az instancja budujaca skonczy instalacje i sie wylaczy (do ok. 20 minut).
+# Czeka na wylaczenie instancji budujacej
 resource "terraform_data" "builder_done" {
   triggers_replace = aws_instance.builder.id
 
@@ -130,6 +112,6 @@ resource "aws_ami_from_instance" "app" {
   depends_on = [terraform_data.builder_done]
 
   lifecycle {
-    create_before_destroy = true # stary obraz znika dopiero, gdy nowy jest gotowy
+    create_before_destroy = true
   }
 }

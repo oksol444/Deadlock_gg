@@ -1,6 +1,4 @@
-# --- Kontrola kosztow -------------------------------------------------------------
-# Alert e-mail, gdy miesieczne wydatki zblizaja sie do limitu. Sam budzet jest darmowy
-# i niczego nie wylacza - tylko informuje.
+# Budzet: alert e-mail przy zblizaniu sie do limitu
 
 resource "aws_budgets_budget" "monthly" {
   count = var.budget_alert_email != "" ? 1 : 0

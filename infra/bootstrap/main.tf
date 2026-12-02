@@ -1,10 +1,5 @@
-# Jednorazowe przygotowanie konta AWS pod pipeline CI/CD (uruchamiane recznie, lokalnie):
-#   * bucket S3 na wspolny stan Terraform (szyfrowany, wersjonowany, bez dostepu publicznego),
-#   * dostawca tozsamosci OIDC GitHuba i rola IAM, ktora przyjmuje tylko workflow z galezi main
-#     repozytorium var.github_repo - zadnych stalych kluczy dostepu w GitHubie.
-#
-# Uzycie:  cd infra/bootstrap && terraform init && terraform apply
-# Stan tej konfiguracji jest lokalny (maly, bez sekretow; *.tfstate jest w .gitignore).
+# Jednorazowo: bucket na stan Terraform i rola IAM dla GitHub Actions (OIDC).
+# cd infra/bootstrap && terraform init && terraform apply
 
 terraform {
   required_version = ">= 1.10"
@@ -56,20 +51,20 @@ locals {
   account_id = data.aws_caller_identity.current.account_id
 }
 
-# --- Stan Terraform ------------------------------------------------------------------
+# Stan Terraform
 
 resource "aws_s3_bucket" "tfstate" {
   bucket = "${var.project}-tfstate-${local.account_id}"
 
   lifecycle {
-    prevent_destroy = true # utrata stanu = Terraform "zapomina" o calej infrastrukturze
+    prevent_destroy = true
   }
 }
 
 resource "aws_s3_bucket_versioning" "tfstate" {
   bucket = aws_s3_bucket.tfstate.id
   versioning_configuration {
-    status = "Enabled" # poprzednie wersje stanu do odtworzenia po bledzie
+    status = "Enabled"
   }
 }
 
@@ -77,7 +72,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "tfstate" {
   bucket = aws_s3_bucket.tfstate.id
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256" # stan zawiera hasla (np. do bazy)
+      sse_algorithm = "AES256" # stan zawiera hasla
     }
   }
 }
@@ -113,7 +108,7 @@ resource "aws_s3_bucket_policy" "tfstate" {
   policy = data.aws_iam_policy_document.tfstate_tls_only.json
 }
 
-# --- GitHub Actions: OIDC zamiast kluczy ------------------------------------------------
+# GitHub Actions: OIDC zamiast kluczy
 
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://token.actions.githubusercontent.com"
@@ -132,8 +127,7 @@ data "aws_iam_policy_document" "github_trust" {
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # Tylko workflow uruchomione z galezi main tego repozytorium (wdrozenie po akceptacji).
-    # Pull requesty i inne galezie nie moga przyjac tej roli.
+    # tylko galaz main
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
@@ -146,11 +140,10 @@ resource "aws_iam_role" "github_deploy" {
   name                 = "${var.project}-github-deploy"
   description          = "Wdrozenie Deadlock.gg z GitHub Actions (tylko galaz main)."
   assume_role_policy   = data.aws_iam_policy_document.github_trust.json
-  max_session_duration = 7200 # budowa obrazu + wymiana serwerow trwa do ok. 45 min
+  max_session_duration = 7200
 }
 
-# Uprawnienia do zasobow aplikacji (EC2, ELB, RDS, S3, SSM, ACM, Auto Scaling, CloudWatch, Budgets).
-# PowerUserAccess nie obejmuje IAM - ponizej waska polityka tylko dla rol "deadlock-*".
+# PowerUserAccess nie obejmuje IAM - osobna polityka tylko dla rol deadlock-*.
 resource "aws_iam_role_policy_attachment" "github_power_user" {
   role       = aws_iam_role.github_deploy.name
   policy_arn = "arn:aws:iam::aws:policy/PowerUserAccess"
@@ -181,7 +174,7 @@ data "aws_iam_policy_document" "github_iam" {
     sid       = "BrakZmianRoliWdrozeniowej"
     effect    = "Deny"
     actions   = ["iam:*"]
-    resources = [aws_iam_role.github_deploy.arn] # pipeline nie moze poszerzyc wlasnych uprawnien
+    resources = [aws_iam_role.github_deploy.arn]
   }
 }
 
@@ -191,14 +184,14 @@ resource "aws_iam_role_policy" "github_iam" {
   policy = data.aws_iam_policy_document.github_iam.json
 }
 
-# --- Wyniki: do wpisania w ustawieniach repozytorium GitHub -----------------------------
+# Wyniki: do wpisania w ustawieniach repozytorium GitHub
 
 output "AWS_ROLE_ARN" {
-  description = "Zmienna repozytorium GitHub: Settings > Secrets and variables > Actions > Variables."
+  description = "Zmienna repozytorium GitHub."
   value       = aws_iam_role.github_deploy.arn
 }
 
 output "TF_STATE_BUCKET" {
-  description = "Zmienna repozytorium GitHub oraz parametr 'bucket' przy terraform init."
+  description = "Zmienna repozytorium GitHub i bucket przy terraform init."
   value       = aws_s3_bucket.tfstate.bucket
 }
