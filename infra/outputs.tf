@@ -4,12 +4,12 @@ output "site_url" {
 }
 
 output "alb_dns_name" {
-  description = "Adres DNS load balancera (cel rekordu CNAME domeny)."
+  description = "Adres DNS load balancera."
   value       = aws_lb.main.dns_name
 }
 
 output "dns_records_to_create" {
-  description = "Rekordy do dodania w panelu DNS domeny (u rejestratora)."
+  description = "Rekordy DNS do dodania u rejestratora."
   value = local.has_domain ? concat(
     [for o in aws_acm_certificate.main[0].domain_validation_options : {
       cel     = "walidacja certyfikatu ACM (zostaw na stale - potrzebny do odnawiania)"
@@ -59,7 +59,7 @@ output "autoscaling_group" {
 }
 
 output "db_endpoint" {
-  description = "Adres bazy RDS (dostepny tylko z serwerow aplikacji)."
+  description = "Adres bazy RDS."
   value       = aws_db_instance.main.address
 }
 
@@ -69,6 +69,6 @@ output "media_bucket" {
 }
 
 output "create_admin_command" {
-  description = "Utworzenie konta administratora Django (Session Manager na dowolnym serwerze aplikacji)."
+  description = "Konto administratora (Session Manager na serwerze)."
   value       = "sudo -u deadlock /opt/deadlock/app/deploy/run.sh manage createsuperuser"
 }

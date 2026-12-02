@@ -1,8 +1,4 @@
-"""Synchronizacja lokalnej bazy z api.deadlock-api.com.
-
-Funkcje przyjmują obiekt klienta (domyślnie core.deadlock_api.DeadlockAPI), dzięki czemu
-w testach można podstawić fałszywe API bez dostępu do internetu.
-"""
+"""Synchronizacja bazy z api.deadlock-api.com (klienta API można podmienić w testach)."""
 from collections import Counter
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -25,7 +21,7 @@ def _dec(value):
 
 
 def _pct(part, whole):
-    # max 100% (pole DecimalField(max_digits=4) i tak nie zmieści więcej)
+    # DecimalField(max_digits=4)
     return _dec(min(part / whole * 100, 100)) if whole else Decimal('0.0')
 
 
@@ -34,21 +30,19 @@ def _cut(text, length):
     return text if len(text) <= length else text[:length - 1].rstrip() + '…'
 
 
-# ---------------------------------------------------------------------------
 # Bohaterowie + statystyki
-# ---------------------------------------------------------------------------
 
 @transaction.atomic
 def sync_heroes(api, log=print):
     stats = {s['hero_id']: s for s in api.hero_stats()}
-    # Bohaterowie "w rozwoju" też trafiają do bazy, jeśli są już grani w meczach (mają statystyki)
+    # bohaterowie w rozwoju też, jeśli mają statystyki
     heroes = [
         h for h in api.heroes()
         if h.get('player_selectable') and not h.get('disabled')
         and (not h.get('in_development') or stats.get(h['id'], {}).get('matches'))
     ]
     bans = {b['hero_id']: b for b in api.hero_ban_stats()}
-    # W każdym meczu bierze udział 12 bohaterów -> liczba meczów = suma / 12
+    # 12 bohaterów w meczu
     total_games = sum(s.get('matches', 0) for s in stats.values()) / 12 or 0
 
     now = timezone.now()
@@ -88,9 +82,7 @@ def sync_heroes(api, log=print):
     return seen_ids
 
 
-# ---------------------------------------------------------------------------
 # Przedmioty
-# ---------------------------------------------------------------------------
 
 @transaction.atomic
 def sync_items(api, log=print):
@@ -119,9 +111,7 @@ def sync_items(api, log=print):
     return count
 
 
-# ---------------------------------------------------------------------------
 # Buildy
-# ---------------------------------------------------------------------------
 
 def _build_from_api(entry, champion, items_by_api_id):
     hb = entry['hero_build']
@@ -159,7 +149,7 @@ def sync_builds(api, builds_per_hero=3, log=print):
     for champion in Champion.objects.exclude(hero_id=None):
         try:
             entries = api.hero_builds(champion.hero_id, limit=builds_per_hero)
-        except Exception as exc:  # pojedynczy bohater nie przerywa całej synchronizacji
+        except Exception as exc:  # błąd jednego bohatera nie przerywa całości
             log(f"  ! buildy {champion.name}: {exc}")
             continue
         with transaction.atomic():
@@ -170,9 +160,7 @@ def sync_builds(api, builds_per_hero=3, log=print):
     return total
 
 
-# ---------------------------------------------------------------------------
 # Gracze (leaderboard + ranga + historia meczów)
-# ---------------------------------------------------------------------------
 
 REGION_TAGS = {'Europe': 'EU', 'NAmerica': 'NA', 'SAmerica': 'SA', 'Asia': 'ASIA', 'Oceania': 'OCE'}
 
@@ -250,8 +238,6 @@ def sync_players(api, region='Europe', limit=20, history=100, log=print):
     log(f"Gracze ({region}): zsynchronizowano {count}")
     return count
 
-
-# ---------------------------------------------------------------------------
 
 @transaction.atomic
 def prune_local_data(log=print):

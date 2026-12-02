@@ -2,8 +2,7 @@
 <!-- Co zmienia ten pull request i dlaczego. Powiązane zadanie lub incydent. -->
 
 ## Lista kontrolna recenzenta
-Każdy z dwóch recenzentów (nie autor) sprawdza samodzielnie i dopiero wtedy zatwierdza PR (**Approve**).
-Akceptacja oznacza zgodę na etapy 1–3. Każdy nowy commit unieważnia akceptacje.
+Dwóch recenzentów (nie autor) sprawdza niezależnie i zatwierdza PR. Approve = zgoda na etapy 1–3.
 
 **Etap 1: statyczna analiza kodu** (job „Etap 1”, artefakt `raport-etap-1-analiza-statyczna`)
 - [ ] Bramka zaliczona: brak błędów wysokich, podatnych zależności i sekretów

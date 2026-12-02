@@ -1,9 +1,4 @@
-"""Blokady między instancjami (PostgreSQL advisory locks).
-
-Przy kilku serwerach w Auto Scaling Group te same zadania (migracje, synchronizacja z API)
-mogłyby wystartować jednocześnie na każdej instancji. Blokada w bazie danych gwarantuje,
-że zadanie wykona tylko jedna z nich. Na SQLite (lokalnie) blokada jest pomijana.
-"""
+"""Blokady PostgreSQL (advisory lock): zadanie wykonuje tylko jedna instancja. Na SQLite pomijane."""
 import zlib
 from contextlib import contextmanager
 
@@ -11,12 +6,12 @@ from django.db import connection
 
 
 def _key(name):
-    return zlib.crc32(f"deadlock:{name}".encode())  # stały numer blokady dla danej nazwy
+    return zlib.crc32(f"deadlock:{name}".encode())
 
 
 @contextmanager
 def advisory_lock(name, wait=True):
-    """Zwraca True, jeśli blokada została zdobyta. wait=False -> nie czekaj, gdy zajęta."""
+    """True, jeśli blokada zdobyta. wait=False: nie czekaj."""
     if connection.vendor != 'postgresql':
         yield True
         return

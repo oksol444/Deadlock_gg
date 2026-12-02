@@ -1,7 +1,4 @@
-"""Minimalny klient publicznego API https://api.deadlock-api.com (bez dodatkowych zależności).
-
-Dokumentacja endpointów: https://api.deadlock-api.com/openapi.json
-"""
+"""Klient API https://api.deadlock-api.com (endpointy: /openapi.json)."""
 import json
 import time
 import urllib.error
@@ -21,7 +18,7 @@ class DeadlockAPI:
         self.base_url = base_url.rstrip('/')
         self.timeout = timeout
         self.retries = retries
-        self.pause = pause  # krótka przerwa między zapytaniami, żeby nie obciążać API
+        self.pause = pause  # przerwa między zapytaniami
 
     def get(self, path, **params):
         params = {k: v for k, v in params.items() if v is not None}
@@ -41,7 +38,7 @@ class DeadlockAPI:
                 return data
             except urllib.error.HTTPError as exc:
                 last_error = exc
-                # 429 / 5xx – spróbuj ponownie, pozostałe błędy zwróć od razu
+                # ponawiaj tylko 429 i 5xx
                 if exc.code != 429 and exc.code < 500:
                     break
             except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
@@ -49,7 +46,7 @@ class DeadlockAPI:
             time.sleep(1.5 * (attempt + 1))
         raise DeadlockAPIError(f"GET {url} nie powiodło się: {last_error}")
 
-    # --- Zasoby gry -------------------------------------------------------
+    # Zasoby gry
     def heroes(self):
         return self.get("/v1/assets/heroes", only_active="true")
 
@@ -59,21 +56,21 @@ class DeadlockAPI:
     def ranks(self):
         return self.get("/v1/assets/ranks")
 
-    # --- Statystyki (domyślnie ostatnie 30 dni) ------------------------------
+    # Statystyki (domyślnie ostatnie 30 dni)
     def hero_stats(self):
         return self.get("/v1/analytics/hero-stats")
 
     def hero_ban_stats(self):
         return self.get("/v1/analytics/hero-ban-stats")
 
-    # --- Buildy -------------------------------------------------------------
+    # Buildy
     def hero_builds(self, hero_id, limit=3):
         return self.get(
             "/v1/builds", hero_id=hero_id, limit=limit,
             sort_by="favorites", sort_direction="desc", only_latest="true",
         )
 
-    # --- Gracze -------------------------------------------------------------
+    # Gracze
     def leaderboard(self, region="Europe"):
         return self.get(f"/v1/leaderboard/{region}")
 

@@ -1,13 +1,6 @@
-"""Limit nieudanych prób logowania (ochrona przed zgadywaniem haseł / brute force).
+"""Limit nieudanych prób logowania na login i adres IP (settings.LOGIN_*).
 
-Zasady (konfigurowalne w settings.py):
-  * LOGIN_ATTEMPTS_LIMIT     – ile nieudanych prób na jeden login w oknie czasu (domyślnie 5),
-  * LOGIN_IP_ATTEMPTS_LIMIT  – ile nieudanych prób z jednego adresu IP, niezależnie od loginu
-                               (domyślnie 20 – chroni przed sprawdzaniem wielu kont naraz),
-  * LOGIN_LOCKOUT_MINUTES    – długość okna i blokady w minutach (domyślnie 15).
-
-Blokada działa też dla nieistniejących loginów i zwraca ten sam komunikat,
-więc nie da się w ten sposób sprawdzić, czy dane konto istnieje.
+Blokada działa też dla nieistniejących loginów, więc nie zdradza, czy konto istnieje.
 """
 import math
 from datetime import timedelta
@@ -38,13 +31,7 @@ def lockout():
 
 
 def client_ip(request):
-    """Adres IP klienta.
-
-    Bez proxy (lokalnie): REMOTE_ADDR. Za load balancerem REMOTE_ADDR to adres ALB, więc
-    wszyscy użytkownicy mieliby wspólny licznik prób. Wtedy (LOGIN_TRUSTED_PROXIES = 1)
-    bierzemy adres, który ALB dopisał na KOŃCU nagłówka X-Forwarded-For. Wcześniejszych
-    pozycji nie ufamy - może je podrobić sam klient, wysyłając własny nagłówek.
-    """
+    """IP klienta. Za ALB ostatni wpis X-Forwarded-For (wcześniejsze może podrobić klient)."""
     if not request:
         return None
     trusted = _setting('LOGIN_TRUSTED_PROXIES', 0)
@@ -66,7 +53,7 @@ def _recent_failures(**filters):
 
 
 def lock_status(username, ip):
-    """Zwraca (zablokowane: bool, minut do odblokowania: int, pozostałe próby dla loginu: int)."""
+    """Zwraca (zablokowane, minut do odblokowania, pozostałe próby)."""
     username = _normalize(username)
     user_failures = _recent_failures(username=username)
     ip_failures = _recent_failures(ip_address=ip) if ip else LoginAttempt.objects.none()
@@ -91,7 +78,7 @@ def record_attempt(username, ip, successful):
     if successful:
         # udane logowanie zeruje licznik dla tego loginu
         LoginAttempt.objects.filter(username=username, successful=False).delete()
-    # sprzątanie: wpisy starsze niż 30 dni nie są już potrzebne
+    # usuwa wpisy starsze niż 30 dni
     LoginAttempt.objects.filter(created_at__lt=timezone.now() - timedelta(days=30)).delete()
 
 
@@ -106,7 +93,7 @@ def unlock(username=None, ip=None):
 
 
 class RateLimitedLoginMixin:
-    """Mixin do formularzy logowania Django – sprawdza blokadę przed weryfikacją hasła."""
+    """Sprawdza blokadę przed weryfikacją hasła."""
 
     lockout_message = ("Zbyt wiele nieudanych prób logowania. Spróbuj ponownie za %(minutes)d min.")
     remaining_message = "Nieprawidłowy login lub hasło. Pozostałe próby: %(remaining)d."
@@ -117,7 +104,7 @@ class RateLimitedLoginMixin:
 
         locked, minutes, _ = lock_status(username, ip)
         if locked:
-            # hasło nie jest nawet sprawdzane – atakujący nie dostaje żadnej informacji zwrotnej
+            # przy blokadzie hasło nie jest sprawdzane
             raise forms.ValidationError(self.lockout_message, code='locked', params={'minutes': minutes})
 
         try:
@@ -132,7 +119,7 @@ class RateLimitedLoginMixin:
                                             params={'remaining': remaining})
             raise
 
-        # Puste pole loginu/hasła: Django nie sprawdza wtedy hasła (błąd pola) – nic nie zapisujemy.
+        # puste pole - hasło nie było sprawdzane
         if self.get_user() is not None:
             record_attempt(username, ip, successful=True)
         return cleaned

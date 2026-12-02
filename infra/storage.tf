@@ -1,10 +1,8 @@
-# --- S3: pliki wgrywane przez uzytkownikow (awatary, ikony) --------------------------
-# Plik wgrany przez jeden serwer musi byc widoczny z pozostalych - dlatego nie lezy na dysku EC2.
+# S3: pliki uzytkownikow
 
 resource "aws_s3_bucket" "media" {
-  bucket = "${local.name}-media-${data.aws_caller_identity.current.account_id}" # nazwy bucketow sa globalne
+  bucket = "${local.name}-media-${data.aws_caller_identity.current.account_id}"
 
-  # Pozwala 'terraform destroy' usunac bucket razem z plikami. W produkcji: false.
   force_destroy = true
 }
 
@@ -35,10 +33,7 @@ resource "aws_s3_bucket_ownership_controls" "media" {
   }
 }
 
-# --- Rola IAM serwerow aplikacji ---------------------------------------------------------
-# Serwery dostaja uprawnienia przez role (tymczasowe dane logowania z metadanych instancji).
-# Na dyskach nie ma zadnych kluczy AWS. Zasada najmniejszych uprawnien: tylko wlasne
-# parametry i wlasny bucket.
+# Rola IAM serwerow (tylko wlasne parametry i bucket)
 
 data "aws_iam_policy_document" "ec2_assume" {
   statement {
@@ -56,7 +51,7 @@ resource "aws_iam_role" "app" {
   assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
 }
 
-# Session Manager: dostep do konsoli serwera bez SSH, kluczy i otwartego portu 22.
+# Session Manager zamiast SSH
 resource "aws_iam_role_policy_attachment" "app_ssm_core" {
   role       = aws_iam_role.app.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
@@ -93,8 +88,7 @@ resource "aws_iam_instance_profile" "app" {
   role = aws_iam_role.app.name
 }
 
-# --- Konfiguracja i sekrety: SSM Parameter Store ----------------------------------------
-# Serwery pobieraja je przy starcie (deploy/load_ssm_env.py). Obraz AMI nie zawiera sekretow.
+# Konfiguracja i sekrety w SSM Parameter Store
 
 resource "random_password" "django_secret_key" {
   length  = 64
@@ -102,12 +96,11 @@ resource "random_password" "django_secret_key" {
 }
 
 locals {
-  # Parametry jawne. Klucze musza byc znane juz na etapie planu (for_each), dlatego parametr
-  # zalezny od domeny jest dodawany warunkowo, a nie filtrowany po wartosci.
+  # klucze musza byc znane w planie (for_each)
   app_config = merge(
     {
       DJANGO_ALLOWED_HOSTS    = join(",", compact([var.domain_name, aws_lb.main.dns_name]))
-      DJANGO_TRUSTED_PROXIES  = "1" # przed aplikacja stoi jeden zaufany proxy: ALB
+      DJANGO_TRUSTED_PROXIES  = "1" # ALB
       DB_HOST                 = aws_db_instance.main.address
       DB_NAME                 = aws_db_instance.main.db_name
       DB_USER                 = aws_db_instance.main.username
@@ -127,7 +120,7 @@ resource "aws_ssm_parameter" "config" {
 
 resource "aws_ssm_parameter" "django_secret_key" {
   name  = "${local.ssm_prefix}DJANGO_SECRET_KEY"
-  type  = "SecureString" # szyfrowane kluczem KMS
+  type  = "SecureString"
   value = random_password.django_secret_key.result
 }
 
@@ -138,8 +131,7 @@ resource "aws_ssm_parameter" "db_password" {
 }
 
 locals {
-  # Zmiana konfiguracji => nowa wersja Launch Template => ASG wymienia instancje (rolling),
-  # zeby wszystkie serwery wczytaly nowe ustawienia.
+  # zmiana konfiguracji = nowa wersja szablonu i wymiana serwerow
   config_hash = sha256(jsonencode({
     config  = local.app_config
     secrets = [aws_ssm_parameter.django_secret_key.version, aws_ssm_parameter.db_password.version]

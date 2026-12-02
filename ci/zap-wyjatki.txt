@@ -1,6 +1,2 @@
-# Zatwierdzone wyjatki skanera OWASP ZAP (falszywe alarmy).
-# Jeden identyfikator reguly (pluginid z raportu) w linii, po # uzasadnienie i data przegladu.
-# Dodanie wyjatku to zmiana w repozytorium: wymaga akceptacji obu recenzentow.
-#
-# Przyklad:
-# 10202  # brak tokenu CSRF w formularzu wyszukiwania (GET, nic nie zmienia) - przeglad 2026-12-02
+# Wyjatki OWASP ZAP: pluginid w linii, po # uzasadnienie, np.
+# 10202  # formularz wyszukiwania (GET)

@@ -1,80 +1,76 @@
 variable "project" {
-  description = "Nazwa projektu - prefiks nazw zasobow i tag Project."
+  description = "Prefiks nazw zasobow."
   type        = string
   default     = "deadlock"
 }
 
 variable "region" {
-  description = "Region AWS. Dla konta w 'nowym doswiadczeniu AWS' musi to byc region przypisany do projektu."
+  description = "Region AWS."
   type        = string
   default     = "eu-north-1"
 }
 
 variable "aws_profile" {
-  description = "Profil AWS CLI (aws login --profile <nazwa>). Puste = poswiadczenia ze srodowiska (CI: rola IAM przez OIDC)."
+  description = "Profil AWS CLI. Puste = poswiadczenia ze srodowiska (CI)."
   type        = string
   default     = "deadlock"
 }
 
-# --- Domena i HTTPS -----------------------------------------------------------
+# Domena i HTTPS
 
 variable "domain_name" {
-  description = "Publiczna domena strony, np. aaa.domena.pl. Puste = bez domeny i certyfikatu (tylko HTTP na adresie ALB)."
+  description = "Domena strony. Puste = tylko HTTP na adresie ALB."
   type        = string
   default     = ""
 }
 
 variable "enable_https" {
-  description = <<-EOT
-    Etap 2 wdrozenia. false: Terraform zamawia certyfikat ACM i wypisuje rekord DNS do dodania.
-    true (po dodaniu rekordu DNS): czeka na wystawienie certyfikatu, dodaje listener HTTPS:443
-    i przelacza HTTP:80 na przekierowanie do HTTPS.
-  EOT
+  description = "true po dodaniu rekordu walidacji DNS: listener HTTPS i przekierowanie z HTTP."
   type        = bool
   default     = false
 }
 
-# --- Aplikacja / obraz systemu -----------------------------------------------
+# Aplikacja / obraz systemu
 
 variable "app_branch" {
-  description = "Lokalna galaz (zatwierdzone zmiany), z ktorej Terraform pakuje kod do obrazu AMI. Musi zawierac folder deploy/."
+  description = "Galaz z kodem do obrazu AMI."
   type        = string
   default     = "main"
 }
 
 variable "app_version" {
-  description = "Etykieta wersji aplikacji. Zmiana (np. v1 -> v2) buduje nowy AMI i wymienia instancje bez przerwy (rolling)."
+  description = "Wersja aplikacji; zmiana buduje nowy obraz."
   type        = string
   default     = "v1"
 }
 
 variable "instance_type" {
-  description = "Typ instancji EC2 serwerow aplikacji."
+  description = "Typ instancji EC2."
   type        = string
   default     = "t3.micro"
 }
 
-# --- Skalowanie ---------------------------------------------------------------
+# Skalowanie
 
 variable "asg_min_size" {
-  description = "Minimalna liczba instancji (2 = po jednej w kazdej strefie AZ)."
+  description = "Minimalna liczba instancji."
   type        = number
   default     = 2
 }
 
 variable "asg_max_size" {
-  description = "Maksymalna liczba instancji przy duzym obciazeniu."
+  description = "Maksymalna liczba instancji."
   type        = number
   default     = 4
 }
 
 variable "asg_cpu_target" {
-  description = "Docelowe srednie uzycie CPU (%). Powyzej - ASG dodaje instancje, ponizej - usuwa."
+  description = "Docelowe srednie CPU (%)."
   type        = number
   default     = 50
 }
 
-# --- Baza danych ----------------------------------------------------------------
+# Baza danych
 
 variable "db_instance_class" {
   description = "Klasa instancji RDS."
@@ -83,53 +79,53 @@ variable "db_instance_class" {
 }
 
 variable "db_engine_version" {
-  description = "Wersja PostgreSQL (glowna; wersje poprawkowe RDS aktualizuje sam)."
+  description = "Wersja glowna PostgreSQL."
   type        = string
   default     = "17"
 }
 
 variable "db_multi_az" {
-  description = "Multi-AZ: zapasowa kopia bazy w drugiej strefie z automatycznym przelaczeniem. Podwaja koszt bazy."
+  description = "Kopia bazy w drugiej strefie (podwaja koszt)."
   type        = bool
   default     = false
 }
 
 variable "db_skip_final_snapshot" {
-  description = "true: 'terraform destroy' usuwa baze bez koncowej kopii (srodowisko studenckie). W produkcji: false."
+  description = "Usuwanie bazy bez koncowej kopii."
   type        = bool
   default     = true
 }
 
-# --- Koszty ---------------------------------------------------------------------
+# Koszty
 
 variable "budget_alert_email" {
-  description = "E-mail do alertow budzetu. Puste = budzet nie jest tworzony."
+  description = "E-mail do alertow budzetu (puste = bez budzetu)."
   type        = string
   default     = ""
 }
 
 variable "budget_limit_usd" {
-  description = "Miesieczny limit budzetu w USD (alerty przy 50%, 80% i 100%)."
+  description = "Miesieczny limit budzetu w USD."
   type        = number
   default     = 20
 }
 
 variable "detailed_monitoring" {
-  description = "Metryki EC2 co 1 min zamiast co 5 min - szybsza reakcja skalowania, ale platne (ok. 2 USD/instancje/mies.)."
+  description = "Metryki EC2 co 1 min (platne)."
   type        = bool
   default     = false
 }
 
-# --- Przekierowanie innych nazw domeny na glowny adres --------------------------------
+# Przekierowanie innych nazw domeny na glowny adres
 
 variable "redirect_domains" {
-  description = "Dodatkowe nazwy (np. domena bez subdomeny i www), ktore load balancer przekierowuje 301 na https://<domain_name>. Dostaja osobny certyfikat ACM."
+  description = "Nazwy przekierowywane 301 na domain_name."
   type        = list(string)
   default     = []
 }
 
 variable "redirect_https" {
-  description = "Etap 2 przekierowania: true po dodaniu rekordow walidacji certyfikatu dla redirect_domains - podpina certyfikat i regule przekierowania na ALB."
+  description = "true po dodaniu rekordow walidacji dla redirect_domains."
   type        = bool
   default     = false
 }

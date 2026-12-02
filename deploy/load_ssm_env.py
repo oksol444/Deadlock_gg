@@ -1,9 +1,4 @@
-"""Pobiera konfigurację aplikacji z AWS SSM Parameter Store i wypisuje ją jako zmienne środowiskowe.
-
-Użycie (robi to deploy/run.sh):  python load_ssm_env.py > /run/deadlock/env
-Parametry zapisane jako /deadlock/NAZWA (SecureString dla sekretów) -> NAZWA='wartość'.
-Uprawnienia do SSM pochodzą z roli IAM instancji EC2 - na serwerze nie ma żadnych kluczy.
-"""
+"""Wypisuje parametry /deadlock/* z SSM Parameter Store jako NAZWA='wartość' (używa run.sh)."""
 import os
 import shlex
 import sys
@@ -15,7 +10,6 @@ PREFIX = os.environ.get("DEADLOCK_SSM_PREFIX", "/deadlock/")
 
 
 def instance_region():
-    """Region instancji z Instance Metadata Service (IMDSv2)."""
     token_req = urllib.request.Request(
         "http://169.254.169.254/latest/api/token", method="PUT",
         headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"})

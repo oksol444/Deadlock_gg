@@ -1,15 +1,5 @@
-# Etap 4 procesu CI/CD: wdrozenie na produkcje (PROD).
-#
-# Uruchamiane komentarzem "/wdrozenie" pod scalonym pull requestem do main. Wdrozenie startuje dopiero,
-# gdy jednoczesnie:
-#   * pull request ma dwie akceptacje kodu (etap 3) w OSTATNIEJ wersji, od dwoch osob innych niz autor,
-#   * pod PR sa komentarze "/wdrozenie" od dwoch roznych osob z prawem zapisu (nie autora),
-#   * scalony commit jest najnowszym commitem na main (wdrazamy tylko aktualna wersje).
-# Mechanizm komentarzy dziala w kazdym planie GitHuba (wymaganie zatwierdzajacych w Environments
-# jest w repozytoriach prywatnych dostepne tylko w GitHub Enterprise).
-#
-# Po wdrozeniu: oczekiwanie na wymiane serwerow (ASG sam wycofuje nieudana wymiane), test dymny,
-# a przy bledzie wycofanie do poprzedniej wersji i zgloszenie incydentu. Opis: docs/CI_CD.md.
+# Etap 4: wdrozenie po komentarzach "/wdrozenie" od dwoch osob (nie autora) pod scalonym PR.
+# Wymaga tez dwoch akceptacji kodu w ostatniej wersji PR (opis: docs/CI_CD.md).
 
 name: Wdrożenie na produkcję
 
@@ -39,7 +29,7 @@ jobs:
       pr: ${{ steps.check.outputs.pr }}
     steps:
       - id: check
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -49,15 +39,15 @@ jobs:
 
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
             if (!pr.merged || pr.base.ref !== 'main') {
-              return stop('⛔ Wdrożyć można tylko scalony pull request do `main`.');
+              return stop('Wdrożyć można tylko scalony pull request do `main`.');
             }
             const { data: main } = await github.rest.repos.getBranch({ owner, repo, branch: 'main' });
             if (main.commit.sha !== pr.merge_commit_sha) {
-              return stop('⛔ Na `main` jest już nowsza zmiana. Zgodę na wdrożenie daje się pod jej pull requestem.');
+              return stop('Na `main` jest już nowsza zmiana. Zgodę na wdrożenie daje się pod jej pull requestem.');
             }
             const author = pr.user.login;
 
-            // Etap 3: dwie akceptacje kodu w ostatniej wersji PR (każda poprawka unieważnia akceptacje).
+            // dwie akceptacje w ostatniej wersji PR
             const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number });
             const lastDecision = {};
             for (const r of reviews) {
@@ -67,13 +57,13 @@ jobs:
               .filter(r => r.state === 'APPROVED' && r.commit_id === pr.head.sha && r.user.login !== author)
               .map(r => r.user.login);
             if (approvers.length < 2) {
-              return stop(`⛔ Brak dwóch akceptacji kodu w ostatniej wersji PR (są: ${approvers.join(', ') || 'brak'}). Wdrożenie zablokowane.`);
+              return stop(`Brak dwóch akceptacji kodu w ostatniej wersji PR (są: ${approvers.join(', ') || 'brak'}). Wdrożenie zablokowane.`);
             }
 
-            // Zgoda na wdrożenie: "/wdrozenie" po scaleniu, od dwóch różnych osób z prawem zapisu, nie autora.
+            // "/wdrozenie" po scaleniu od dwóch osób z prawem zapisu, nie autora
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number });
             if (comments.some(c => (c.body || '').includes(`<!-- wdrozono:${pr.merge_commit_sha} -->`))) {
-              return stop('ℹ️ Ta wersja jest już wdrożona.');
+              return stop('Ta wersja jest już wdrożona.');
             }
             const mergedAt = new Date(pr.merged_at);
             const consent = new Set();
@@ -84,14 +74,14 @@ jobs:
               if (['admin', 'maintain', 'write'].includes(perm.permission)) consent.add(c.user.login);
             }
             if (consent.size < 2) {
-              return stop(`🟡 Zgoda na wdrożenie: ${consent.size}/2 (${[...consent].join(', ') || 'brak'}). Potrzebny komentarz \`/wdrozenie\` od drugiej osoby, która nie jest autorem.`);
+              return stop(`Zgoda na wdrożenie: ${consent.size}/2 (${[...consent].join(', ') || 'brak'}). Potrzebny komentarz \`/wdrozenie\` od drugiej osoby, która nie jest autorem.`);
             }
 
             core.setOutput('go', 'true');
             core.setOutput('sha', pr.merge_commit_sha);
             core.setOutput('pr', String(number));
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
-            await say(`🚀 Akceptacje kodu: ${approvers.join(', ')}. Zgody na wdrożenie: ${[...consent].join(', ')}.\nWdrażam \`${pr.merge_commit_sha.slice(0, 7)}\`: ${run}`);
+            await say(`Akceptacje kodu: ${approvers.join(', ')}. Zgody na wdrożenie: ${[...consent].join(', ')}.\nWdrażam \`${pr.merge_commit_sha.slice(0, 7)}\`: ${run}`);
 
   wdrozenie:
     name: "Etap 4: wdrożenie na produkcję (PROD)"
@@ -100,11 +90,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     concurrency:
-      group: production # jedno wdrożenie naraz
+      group: production
       cancel-in-progress: false
     permissions:
       contents: read
-      id-token: write # OIDC: tymczasowe poświadczenia AWS bez kluczy w GitHubie
+      id-token: write # OIDC
       issues: write
     env:
       SHA: ${{ needs.zgody.outputs.sha }}
@@ -117,25 +107,30 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.zgody.outputs.sha }}
-          fetch-depth: 0 # pełna historia - Terraform pakuje kod poleceniem git bundle
+          fetch-depth: 0 # git bundle
 
       - name: Gałąź main wskazuje wdrażany commit
         run: git checkout -B main "$SHA"
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           role-session-name: deadlock-deploy-${{ github.run_id }}
           role-duration-seconds: 7200
           aws-region: ${{ env.AWS_REGION }}
 
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TERRAFORM_VERSION }}
-          terraform_wrapper: false
+      - name: Instalacja Terraform (oficjalne wydanie, sprawdzona suma kontrolna)
+        run: |
+          cd /tmp
+          base="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}"
+          curl -fsSLO "$base/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          curl -fsSLO "$base/terraform_${TERRAFORM_VERSION}_SHA256SUMS"
+          grep "linux_amd64.zip" "terraform_${TERRAFORM_VERSION}_SHA256SUMS" | sha256sum -c -
+          sudo unzip -o -q "terraform_${TERRAFORM_VERSION}_linux_amd64.zip" -d /usr/local/bin
+          terraform version
 
       - name: Inicjalizacja Terraform (wspólny stan w S3)
         working-directory: infra
@@ -213,7 +208,7 @@ jobs:
 
       - name: Wynik, incydent i ślad audytowy
         if: always()
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           OUTCOME: ${{ job.status }}
           PR_NUMBER: ${{ needs.zgody.outputs.pr }}
@@ -225,7 +220,7 @@ jobs:
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             if (process.env.OUTCOME === 'success') {
               await github.rest.issues.createComment({ owner, repo, issue_number: pr,
-                body: `✅ Wdrożono \`${sha.slice(0, 7)}\` na produkcję: ${process.env.PROD_URL}\n${run}\n<!-- wdrozono:${sha} -->` });
+                body: `Wdrożono \`${sha.slice(0, 7)}\` na produkcję: ${process.env.PROD_URL}\n${run}\n<!-- wdrozono:${sha} -->` });
             } else {
               const { data: issue } = await github.rest.issues.create({ owner, repo,
                 title: `Incydent: nieudane wdrożenie ${sha.slice(0, 7)}`,
@@ -233,5 +228,5 @@ jobs:
                       `Jeśli wymiana serwerów się rozpoczęła, serwery wróciły do poprzedniej wersji ` +
                       `(automatyczne wycofanie ASG albo krok wycofania). Poprawka powstaje w DEV i przechodzi cały proces od etapu 1.` });
               await github.rest.issues.createComment({ owner, repo, issue_number: pr,
-                body: `❌ Wdrożenie nieudane. Zgłoszono incydent #${issue.number}.\n${run}` });
+                body: `Wdrożenie nieudane. Zgłoszono incydent #${issue.number}.\n${run}` });
             }

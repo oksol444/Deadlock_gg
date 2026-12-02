@@ -1,10 +1,5 @@
 # seed_data.py
-"""Konta testowe + przykładowe wątki na forum.
-
-Dane gry (bohaterowie, statystyki, przedmioty, buildy, gracze) pobiera komenda:
-    python manage.py sync_deadlock
-Ten skrypt uruchamia ją automatycznie, jeśli w bazie nie ma jeszcze bohaterów z API.
-"""
+"""Konta testowe i przykładowe wątki. Dane gry: python manage.py sync_deadlock."""
 import os
 import django
 

@@ -1,11 +1,4 @@
-# Pipeline CI (etapy 1-2 procesu CI/CD) - uruchamiany dla kazdego pull requesta do main.
-#
-#   Etap 1: statyczna analiza kodu   -> raport "raport-etap-1-analiza-statyczna"
-#   Etap 2: dynamiczna weryfikacja   -> raport "raport-etap-2-weryfikacja-dynamiczna"
-#           (tymczasowe srodowisko DEV: aplikacja + PostgreSQL na czas testow, potem usuwane)
-#
-# Etap 3 (akceptacja kodu) to przeglad pull requesta przez dwie osoby, a etap 4 (wdrozenie)
-# workflow deploy.yml. Opis calego procesu: docs/CI_CD.md.
+# Etapy 1-2 procesu CI/CD dla pull requestow do main (opis: docs/CI_CD.md).
 
 name: CI
 
@@ -19,39 +12,38 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true # nowy commit w PR = stary przebieg nieaktualny
+  cancel-in-progress: true
 
 env:
   PYTHON_VERSION: "3.12"
   TERRAFORM_VERSION: "1.17.0"
 
 jobs:
-  # ---------------------------------------------------------------------------------------
   sast:
     name: "Etap 1: statyczna analiza kodu"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
 
       - name: Instalacja narzędzi
         run: |
-          pip install -r requirements.txt "bandit>=1.8" "pip-audit>=2.7" "checkov>=3.2"
+          pip install -r requirements.txt "bandit[toml]>=1.8" "pip-audit>=2.7" "checkov>=3.2"
           mkdir -p reports
 
       - name: Bandit - błędy bezpieczeństwa w kodzie Python
         id: bandit
         continue-on-error: true
         run: |
-          bandit -r core opgg_project deploy -x core/tests.py,core/migrations -f txt -o reports/bandit.txt || true
-          bandit -r core opgg_project deploy -x core/tests.py,core/migrations -f json -o reports/bandit.json || true
-          # blokuje tylko poziom wysoki; średnie zgłoszenia ocenia dwóch recenzentów
-          bandit -r core opgg_project deploy -x core/tests.py,core/migrations -lll -ii -q
+          bandit -c pyproject.toml -r core opgg_project deploy -x core/tests.py,core/migrations -f txt -o reports/bandit.txt || true
+          bandit -c pyproject.toml -r core opgg_project deploy -x core/tests.py,core/migrations -f json -o reports/bandit.json || true
+          # blokuje tylko poziom wysoki
+          bandit -c pyproject.toml -r core opgg_project deploy -x core/tests.py,core/migrations -lll -ii -q
 
       - name: pip-audit - znane podatności w zależnościach
         id: deps
@@ -77,10 +69,15 @@ jobs:
           python manage.py check --deploy --fail-level ERROR 2>&1 | tee reports/django-check-deploy.txt
           exit ${PIPESTATUS[0]}
 
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TERRAFORM_VERSION }}
-          terraform_wrapper: false
+      - name: Instalacja Terraform (oficjalne wydanie, sprawdzona suma kontrolna)
+        run: |
+          cd /tmp
+          base="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}"
+          curl -fsSLO "$base/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          curl -fsSLO "$base/terraform_${TERRAFORM_VERSION}_SHA256SUMS"
+          grep "linux_amd64.zip" "terraform_${TERRAFORM_VERSION}_SHA256SUMS" | sha256sum -c -
+          sudo unzip -o -q "terraform_${TERRAFORM_VERSION}_linux_amd64.zip" -d /usr/local/bin
+          terraform version
 
       - name: Terraform - format, poprawność i testy konfiguracji
         id: terraform
@@ -105,7 +102,7 @@ jobs:
       - name: Podsumowanie etapu 1
         if: always()
         run: |
-          s() { [ "$1" = "success" ] && echo "✅ zaliczone" || echo "❌ **blokuje**"; }
+          s() { [ "$1" = "success" ] && echo "zaliczone" || echo "**blokuje**"; }
           {
             echo "## Etap 1: statyczna analiza kodu"
             echo ""
@@ -116,12 +113,12 @@ jobs:
             echo "| Gitleaks (sekrety w kodzie) | $(s '${{ steps.secrets.outcome }}') |"
             echo "| Django check --deploy | $(s '${{ steps.django.outcome }}') |"
             echo "| Terraform fmt / validate / test | $(s '${{ steps.terraform.outcome }}') |"
-            echo "| Checkov (infrastruktura) | ℹ️ informacyjnie, ocenia dwóch recenzentów |"
+            echo "| Checkov (infrastruktura) | informacyjnie |"
             echo ""
-            echo "Pełny raport: artefakt **raport-etap-1-analiza-statyczna**. Zgłoszenia średnie i Checkov ocenia dwóch recenzentów przy akceptacji PR."
+            echo "Pełny raport: artefakt **raport-etap-1-analiza-statyczna**."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: raport-etap-1-analiza-statyczna
@@ -140,14 +137,13 @@ jobs:
           done
           echo "Etap 1 zaliczony."
 
-  # ---------------------------------------------------------------------------------------
   dast:
     name: "Etap 2: dynamiczna weryfikacja"
-    needs: sast # bez zaliczonego etapu 1 etap 2 się nie zaczyna
+    needs: sast
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
-    # Tymczasowe środowisko DEV: osobna baza PostgreSQL tylko z danymi testowymi.
+    # tymczasowe DEV: PostgreSQL z danymi testowymi
     services:
       postgres:
         image: postgres:17
@@ -168,9 +164,9 @@ jobs:
       DB_SSLMODE: disable
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -221,7 +217,7 @@ jobs:
         continue-on-error: true
         run: |
           docker run --rm --network host -u root -v "$PWD/reports:/zap/wrk:rw" \
-            ghcr.io/zaproxy/zaproxy:2.16.0 \
+            ghcr.io/zaproxy/zaproxy:stable \
             zap-baseline.py -t http://localhost:8000/ -m 2 -r zap.html -J zap.json -I
           python ci/check_zap.py reports/zap.json
 
@@ -232,7 +228,7 @@ jobs:
       - name: Podsumowanie etapu 2
         if: always()
         run: |
-          s() { [ "$1" = "success" ] && echo "✅ zaliczone" || echo "❌ **blokuje**"; }
+          s() { [ "$1" = "success" ] && echo "zaliczone" || echo "**blokuje**"; }
           {
             echo "## Etap 2: dynamiczna weryfikacja (tymczasowe środowisko DEV)"
             echo ""
@@ -246,7 +242,7 @@ jobs:
             echo "Pełny raport: artefakt **raport-etap-2-weryfikacja-dynamiczna** (m.in. zap.html)."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: raport-etap-2-weryfikacja-dynamiczna

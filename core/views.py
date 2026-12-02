@@ -22,7 +22,7 @@ POSTS_PER_PAGE = 10
 REPLIES_PER_PAGE = 10
 PREVIEW_COMMENTS = 3
 
-# Modele, na które można reagować emoji (nazwa w URL -> model)
+# nazwa w URL -> model
 REACTABLE_MODELS = {
     'comment': Comment,
     'post': ForumPost,
@@ -30,12 +30,7 @@ REACTABLE_MODELS = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Pomocnicze
-# ---------------------------------------------------------------------------
-
 def paginate(request, queryset, per_page, param='page'):
-    """Zwraca stronę wyników; nieprawidłowy numer strony -> pierwsza/ostatnia strona."""
     paginator = Paginator(queryset, per_page)
     page = paginator.get_page(request.GET.get(param))
     page.param = param
@@ -44,7 +39,7 @@ def paginate(request, queryset, per_page, param='page'):
 
 
 def attach_reactions(objects, user):
-    """Dokleja do obiektów listę `reaction_list` (emoji, liczba, czy zareagowałem) – 2 zapytania łącznie."""
+    """Dodaje do obiektów reaction_list (2 zapytania)."""
     objects = list(objects)
     if not objects:
         return objects
@@ -99,12 +94,7 @@ def builds_with_stats(queryset):
     )
 
 
-# ---------------------------------------------------------------------------
-# Strona główna, bohaterowie, buildy, gracze
-# ---------------------------------------------------------------------------
-
 def index(request):
-    """Strona główna: wyszukiwarka graczy i bohaterów oraz ranking bohaterów."""
     query = request.GET.get('q', '').strip()
     role_filter = request.GET.get('role', '').upper()
     wr_filter = request.GET.get('wr', '')
@@ -143,7 +133,6 @@ def index(request):
 
 
 def champion_detail(request, pk):
-    """Profil bohatera z buildami (paginacja), ocenami i podglądem najnowszych komentarzy."""
     champion = get_object_or_404(Champion, pk=pk)
     builds = builds_with_stats(champion.builds.all()).prefetch_related(
         'items',
@@ -172,7 +161,6 @@ def champion_detail(request, pk):
 
 
 def build_detail(request, pk):
-    """Szczegóły buildu: ocena 1-5, wszystkie komentarze (paginacja) i reakcje."""
     build = get_object_or_404(builds_with_stats(Build.objects.select_related('champion')), pk=pk)
     form = CommentForm()
 
@@ -207,7 +195,7 @@ def build_detail(request, pk):
 @login_required
 @require_POST
 def rate_build(request, pk):
-    """Dodaje/zmienia ocenę buildu (1-5). Wartość 0 usuwa ocenę."""
+    """Ocena 1-5, wartość 0 usuwa ocenę."""
     build = get_object_or_404(Build, pk=pk)
     try:
         score = int(request.POST.get('score', ''))
@@ -226,7 +214,6 @@ def rate_build(request, pk):
 
 
 def summoner_detail(request, pk):
-    """Profil gracza, statystyki meczowe z API i komentarze (paginacja)."""
     summoner = get_object_or_404(Summoner.objects.select_related('main_champion'), pk=pk)
     form = CommentForm()
 
@@ -251,13 +238,8 @@ def summoner_detail(request, pk):
     })
 
 
-# ---------------------------------------------------------------------------
-# Komentarze
-# ---------------------------------------------------------------------------
-
 @login_required
 def edit_comment(request, pk):
-    """Edycja własnego komentarza lub moderacja przez administratora."""
     comment = get_object_or_404(Comment, pk=pk)
     if not can_modify(request.user, comment):
         return HttpResponseForbidden("Brak uprawnień do edycji tego komentarza.")
@@ -274,7 +256,6 @@ def edit_comment(request, pk):
 @login_required
 @require_POST
 def delete_comment(request, pk):
-    """Usuwanie własnego komentarza lub moderacja przez administratora."""
     comment = get_object_or_404(Comment, pk=pk)
     if not can_modify(request.user, comment):
         return HttpResponseForbidden("Brak uprawnień do usunięcia tego komentarza.")
@@ -284,12 +265,7 @@ def delete_comment(request, pk):
     return redirect(safe_next(request, target))
 
 
-# ---------------------------------------------------------------------------
-# Forum: wątki i odpowiedzi
-# ---------------------------------------------------------------------------
-
 def forum_list(request):
-    """Lista wątków forum (paginacja, wyszukiwanie, filtr bohatera) + tworzenie wątku."""
     query = request.GET.get('q', '').strip()
     champion_filter = request.GET.get('champion', '')
 
@@ -325,7 +301,6 @@ def forum_list(request):
 
 
 def forum_detail(request, pk):
-    """Wątek forum z odpowiedziami (paginacja) i formularzem odpowiedzi."""
     post = get_object_or_404(ForumPost.objects.select_related('author', 'champion'), pk=pk)
     form = ForumReplyForm()
 
@@ -339,7 +314,6 @@ def forum_detail(request, pk):
             reply.post = post
             reply.save()
             messages.success(request, "Dodano odpowiedź w wątku.")
-            # przejdź na ostatnią stronę, gdzie jest nowa odpowiedź
             last_page = Paginator(post.replies.all(), REPLIES_PER_PAGE).num_pages
             return redirect(f"{reverse('forum_detail', args=[post.pk])}?page={last_page}#reply-{reply.pk}")
 
@@ -355,7 +329,6 @@ def forum_detail(request, pk):
 
 @login_required
 def edit_forum_post(request, pk):
-    """Edycja własnego wpisu na forum."""
     post = get_object_or_404(ForumPost, pk=pk)
     if not can_modify(request.user, post):
         return HttpResponseForbidden("Brak uprawnień do edycji tego wpisu.")
@@ -372,7 +345,6 @@ def edit_forum_post(request, pk):
 @login_required
 @require_POST
 def delete_forum_post(request, pk):
-    """Usuwanie własnego wpisu na forum (razem z odpowiedziami)."""
     post = get_object_or_404(ForumPost, pk=pk)
     if not can_modify(request.user, post):
         return HttpResponseForbidden("Brak uprawnień do usunięcia tego wpisu.")
@@ -408,14 +380,9 @@ def delete_forum_reply(request, pk):
     return redirect(safe_next(request, reverse('forum_detail', args=[post_id])))
 
 
-# ---------------------------------------------------------------------------
-# Reakcje
-# ---------------------------------------------------------------------------
-
 @login_required
 @require_POST
 def toggle_reaction(request, target, pk, kind):
-    """Dodaje lub cofa reakcję emoji (komentarz / wątek / odpowiedź)."""
     model = REACTABLE_MODELS.get(target)
     if model is None or kind not in Reaction.EMOJI:
         raise Http404("Nieznany typ reakcji.")
@@ -437,12 +404,7 @@ def toggle_reaction(request, target, pk, kind):
     return redirect(safe_next(request, fallback))
 
 
-# ---------------------------------------------------------------------------
-# Rejestracja
-# ---------------------------------------------------------------------------
-
 def register_view(request):
-    """Rejestracja nowego konta: hasło sprawdzane walidatorami, hashowanie PBKDF2, sesja 14 dni."""
     if request.user.is_authenticated:
         return redirect('index')
 

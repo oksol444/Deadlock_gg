@@ -1,19 +1,13 @@
 #!/usr/bin/env bash
-# Uruchamia aplikację lub zadanie na instancji EC2.
-#   run.sh web             - migracje (pod blokadą) + Gunicorn      (usługa deadlock.service)
-#   run.sh sync            - synchronizacja z api.deadlock-api.com  (timer deadlock-sync.timer)
-#   run.sh manage <polec.> - dowolne polecenie manage.py, np.:
-#       sudo -u deadlock /opt/deadlock/app/deploy/run.sh manage createsuperuser
-#
-# Konfiguracja i sekrety są pobierane z AWS SSM Parameter Store (rola IAM instancji)
-# i trafiają wyłącznie do pamięci procesu - nie są zapisywane na dysku.
+# run.sh web | sync | manage <polecenie>
+# Konfiguracja z SSM Parameter Store trafia tylko do pamięci procesu.
 set -euo pipefail
 
 APP_DIR=/opt/deadlock/app
 VENV=/opt/deadlock/venv
 cd "$APP_DIR"
 
-ENV_LINES="$("$VENV/bin/python" deploy/load_ssm_env.py)"   # przy błędzie skrypt kończy się tutaj
+ENV_LINES="$("$VENV/bin/python" deploy/load_ssm_env.py)"
 set -a; eval "$ENV_LINES"; set +a
 unset ENV_LINES
 export DJANGO_ENV=production

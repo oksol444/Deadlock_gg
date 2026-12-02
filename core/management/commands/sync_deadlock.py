@@ -25,8 +25,7 @@ class Command(BaseCommand):
         parser.add_argument('--keep-local', action='store_true',
                             help="Nie usuwaj przykładowych danych z seed_data.py.")
         parser.add_argument('--max-age-hours', type=float, default=None,
-                            help="Pomiń, jeśli dane zsynchronizowano w ciągu ostatnich N godzin "
-                                 "(przydatne przy zadaniu cyklicznym na wielu instancjach).")
+                            help="Pomiń, jeśli dane zsynchronizowano w ciągu ostatnich N godzin.")
 
     def handle(self, *args, **opts):
         # Tylko jedna instancja naraz; pozostałe od razu kończą.

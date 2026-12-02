@@ -1,9 +1,4 @@
-# --- Siec ----------------------------------------------------------------------
-# Wlasne VPC: podsieci publiczne (ALB + serwery aplikacji) i prywatne (baza danych).
-# Bez NAT Gateway (~32 USD/mies.): serwery maja publiczny IP tylko po to, zeby same mogly
-# wyjsc do internetu (API Deadlocka, SSM, aktualizacje). Z internetu nie da sie do nich
-# polaczyc - Security Group wpuszcza ruch wylacznie z load balancera.
-# W produkcji: serwery w podsieciach prywatnych + NAT Gateway lub VPC endpoints.
+# Siec. Bez NAT Gateway: serwery maja publiczny IP tylko do ruchu wychodzacego.
 
 resource "aws_vpc" "main" {
   cidr_block           = "10.20.0.0/16"
@@ -58,10 +53,9 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public.id
 }
 
-# Podsieci prywatne zostaja przy domyslnej tablicy tras VPC (tylko ruch lokalny) -
-# baza danych nie ma zadnej drogi do internetu ani z internetu.
+# Podsieci prywatne: bez trasy do internetu.
 
-# --- Security Groups: lancuch ALB -> aplikacja -> baza ------------------------------
+# Security groups: ALB -> aplikacja -> baza
 
 resource "aws_security_group" "alb" {
   name        = "${local.name}-alb-sg"

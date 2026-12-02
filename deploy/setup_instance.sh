@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Przygotowanie instancji EC2 pod "golden AMI" (Ubuntu Server 24.04 LTS).
-# Uruchom jako root na świeżej instancji:
-#   curl -fsSL https://raw.githubusercontent.com/Endu-12/Deadlock_gg/main/deploy/setup_instance.sh | sudo bash
-# albo z innej gałęzi/repozytorium:
-#   sudo REPO_URL=https://github.com/... BRANCH=aws-wdrozenie bash setup_instance.sh
+# Instalacja aplikacji na Ubuntu 24.04 (obraz AMI). Uruchamiać jako root; REPO_URL i BRANCH opcjonalne.
 set -euo pipefail
 
 REPO_URL=${REPO_URL:-https://github.com/Endu-12/Deadlock_gg.git}
@@ -23,7 +19,7 @@ mkdir -p "$BASE"
 echo "==> Kod aplikacji ($REPO_URL, gałąź $BRANCH)"
 rm -rf "$BASE/app"
 git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$BASE/app"
-rm -f "$BASE/app/db.sqlite3"            # na serwerze baza to RDS PostgreSQL
+rm -f "$BASE/app/db.sqlite3"  # na serwerze baza to RDS
 
 echo "==> Środowisko Pythona i zależności"
 python3 -m venv "$BASE/venv"
