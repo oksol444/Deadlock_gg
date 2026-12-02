@@ -38,5 +38,13 @@
         {% endif %}
         {% block content %}{% endblock %}
     </main>
+
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <span>Deadlock.gg · projekt BSiAW, Politechnika Wrocławska</span>
+            <span>Dane bohaterów i graczy: deadlock-api.com</span>
+            <a href="{% url 'forum_list' %}">Forum Taktyczne</a>
+        </div>
+    </footer>
 </body>
 </html>
