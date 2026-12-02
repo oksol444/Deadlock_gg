@@ -553,3 +553,32 @@ class ForumImageTests(BaseDataMixin, TestCase):
         second = post.image.path
         post.delete()
         self.assertFalse(os.path.exists(second))
+
+
+class SecurityHeadersTests(TestCase):
+    def test_headers_present_on_pages(self):
+        for url in (reverse('index'), reverse('forum_list'), reverse('register'), reverse('login')):
+            r = self.client.get(url)
+            csp = r.headers.get('Content-Security-Policy', '')
+            self.assertIn("script-src 'self'", csp, url)
+            self.assertIn("frame-ancestors 'none'", csp, url)
+            self.assertNotIn("script-src 'self' 'unsafe-inline'", csp, url)
+            self.assertIn('camera=()', r.headers.get('Permissions-Policy', ''), url)
+            self.assertEqual(r.headers.get('Cross-Origin-Resource-Policy'), 'same-origin', url)
+            self.assertEqual(r.headers.get('Cross-Origin-Opener-Policy'), 'same-origin', url)
+            self.assertEqual(r.headers.get('X-Frame-Options'), 'DENY', url)
+
+    def test_no_inline_scripts_in_pages(self):
+        # CSP blokuje skrypty inline - strony nie mogą od nich zależeć
+        import re
+        user = User.objects.create_user('ala', password='Mocne#Haslo42')
+        for url, login in ((reverse('register'), False), (reverse('index'), False), (reverse('forum_list'), True)):
+            if login:
+                self.client.force_login(user)
+            html = self.client.get(url).content.decode()
+            self.assertIsNone(re.search(r'<script(?![^>]*\bsrc=)[^>]*>', html), url)
+            self.assertIsNone(re.search(r'\son[a-z]+="', html), url)
+
+    def test_register_script_served_as_file(self):
+        html = self.client.get(reverse('register')).content.decode()
+        self.assertIn('js/register.js', html)

@@ -32,9 +32,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -77,10 +77,15 @@ jobs:
           python manage.py check --deploy --fail-level ERROR 2>&1 | tee reports/django-check-deploy.txt
           exit ${PIPESTATUS[0]}
 
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TERRAFORM_VERSION }}
-          terraform_wrapper: false
+      - name: Instalacja Terraform (oficjalne wydanie, sprawdzona suma kontrolna)
+        run: |
+          cd /tmp
+          base="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}"
+          curl -fsSLO "$base/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          curl -fsSLO "$base/terraform_${TERRAFORM_VERSION}_SHA256SUMS"
+          grep "linux_amd64.zip" "terraform_${TERRAFORM_VERSION}_SHA256SUMS" | sha256sum -c -
+          sudo unzip -o -q "terraform_${TERRAFORM_VERSION}_linux_amd64.zip" -d /usr/local/bin
+          terraform version
 
       - name: Terraform - format, poprawność i testy konfiguracji
         id: terraform
@@ -121,7 +126,7 @@ jobs:
             echo "Pełny raport: artefakt **raport-etap-1-analiza-statyczna**. Zgłoszenia średnie i Checkov ocenia dwóch recenzentów przy akceptacji PR."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: raport-etap-1-analiza-statyczna
@@ -168,9 +173,9 @@ jobs:
       DB_SSLMODE: disable
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -221,7 +226,7 @@ jobs:
         continue-on-error: true
         run: |
           docker run --rm --network host -u root -v "$PWD/reports:/zap/wrk:rw" \
-            ghcr.io/zaproxy/zaproxy:2.16.0 \
+            ghcr.io/zaproxy/zaproxy:stable \
             zap-baseline.py -t http://localhost:8000/ -m 2 -r zap.html -J zap.json -I
           python ci/check_zap.py reports/zap.json
 
@@ -246,7 +251,7 @@ jobs:
             echo "Pełny raport: artefakt **raport-etap-2-weryfikacja-dynamiczna** (m.in. zap.html)."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: raport-etap-2-weryfikacja-dynamiczna

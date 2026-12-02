@@ -1,5 +1,23 @@
+from django.conf import settings
 from django.db import connection
 from django.http import HttpResponse
+
+
+class SecurityHeadersMiddleware:
+    """Dodaje nagłówki bezpieczeństwa do każdej odpowiedzi (także plików statycznych WhiteNoise).
+
+    Wartości są w settings.SECURITY_HEADERS. Nagłówek ustawiony już przez widok nie jest nadpisywany.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+        self.headers = getattr(settings, 'SECURITY_HEADERS', {})
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        for name, value in self.headers.items():
+            response.headers.setdefault(name, value)
+        return response
 
 
 class HealthCheckMiddleware:

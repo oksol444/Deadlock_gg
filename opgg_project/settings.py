@@ -46,6 +46,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'core.middleware.HealthCheckMiddleware',              # /health/ dla ALB (przed sprawdzaniem ALLOWED_HOSTS)
     'django.middleware.security.SecurityMiddleware',
+    'core.middleware.SecurityHeadersMiddleware',          # CSP, Permissions-Policy, izolacja (przed WhiteNoise)
     'whitenoise.middleware.WhiteNoiseMiddleware',         # pliki statyczne serwowane przez Gunicorna
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -179,6 +180,44 @@ if IS_PRODUCTION:
         'handlers': {'console': {'class': 'logging.StreamHandler'}},
         'root': {'handlers': ['console'], 'level': env('DJANGO_LOG_LEVEL', 'INFO')},
     }
+
+# ---------------------------------------------------------------------------
+# Nagłówki bezpieczeństwa (core/middleware.py: SecurityHeadersMiddleware) - wszystkie środowiska.
+# ---------------------------------------------------------------------------
+# Obrazy: ikony bohaterów i przedmiotów z API Deadlocka, awatary zastępcze i zdjęcia z S3.
+_IMG_SOURCES = ["'self'", 'data:', 'https://assets-bucket.deadlock-api.com',
+                'https://api.deadlock-api.com', 'https://ui-avatars.com']
+if AWS_STORAGE_BUCKET_NAME:
+    _IMG_SOURCES += [f'https://{AWS_STORAGE_BUCKET_NAME}.s3.{env("AWS_REGION", "eu-north-1")}.amazonaws.com',
+                     f'https://{AWS_STORAGE_BUCKET_NAME}.s3.amazonaws.com']
+
+CONTENT_SECURITY_POLICY = '; '.join([
+    "default-src 'self'",
+    "script-src 'self'",                 # tylko skrypty z naszych plików - wstrzyknięty <script> się nie wykona
+    "style-src 'self'",                  # arkusze stylów tylko z naszych plików
+    "style-src-attr 'unsafe-inline'",    # atrybuty style="..." w szablonach (nie wykonują kodu)
+    f"img-src {' '.join(_IMG_SOURCES)}",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",                # formularze wysyłają dane tylko do tej strony
+    "frame-ancestors 'none'",            # strony nie da się osadzić w ramce (clickjacking)
+])
+
+SECURITY_HEADERS = {
+    'Content-Security-Policy': CONTENT_SECURITY_POLICY,
+    # Strona nie korzysta z kamery, mikrofonu, lokalizacji itp. - przeglądarka ich nie udostępni.
+    'Permissions-Policy': 'accelerometer=(), camera=(), geolocation=(), gyroscope=(), '
+                          'magnetometer=(), microphone=(), payment=(), usb=()',
+    # Izolacja przed atakami typu Spectre: zasoby tylko dla tej strony, obce bez ciasteczek.
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Cross-Origin-Embedder-Policy': 'credentialless',
+}
+SECURE_CROSS_ORIGIN_OPENER_POLICY = 'same-origin'
+X_FRAME_OPTIONS = 'DENY'
+# WhiteNoise domyślnie pozwala innym stronom pobierać pliki statyczne (Access-Control-Allow-Origin: *).
+WHITENOISE_ALLOW_ALL_ORIGINS = False
 
 # Limit nieudanych prób logowania (core/login_limit.py)
 LOGIN_ATTEMPTS_LIMIT = 5        # na jeden login w oknie czasu
