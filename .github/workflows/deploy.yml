@@ -1,11 +1,12 @@
-# Etap 4: wdrozenie po komentarzach "/wdrozenie" od dwoch osob (nie autora) pod scalonym PR.
-# Wymaga tez dwoch akceptacji kodu w ostatniej wersji PR (opis: docs/CI_CD.md).
+# Etap 4: wdrozenie aktualnej wersji main na produkcje przez jedna osobe z prawem zapisu
+# (takze autora zmiany): komentarz "/wdrozenie" pod scalonym PR albo Actions > Run workflow.
 
 name: Wdrożenie na produkcję
 
 on:
   issue_comment:
     types: [created]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,8 +17,10 @@ env:
 
 jobs:
   zgody:
-    name: "Etap 4: kontrola akceptacji i zgód"
-    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/wdrozenie')
+    name: "Etap 4: kontrola zgody na wdrożenie"
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.pull_request && startsWith(github.event.comment.body, '/wdrozenie'))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -33,55 +36,37 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const number = context.issue.number;
-            const say = (body) => github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+            const manual = context.eventName === 'workflow_dispatch';
+            const number = manual ? null : context.issue.number;
+            const say = (body) => number && github.rest.issues.createComment({ owner, repo, issue_number: number, body });
             const stop = async (msg) => { core.setOutput('go', 'false'); core.notice(msg); await say(msg); };
 
-            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
-            if (!pr.merged || pr.base.ref !== 'main') {
-              return stop('Wdrożyć można tylko scalony pull request do `main`.');
+            const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: context.actor });
+            if (!['admin', 'maintain', 'write'].includes(perm.permission)) {
+              return stop(`@${context.actor} nie ma prawa zapisu w repozytorium - wdrożenie zablokowane.`);
             }
+
             const { data: main } = await github.rest.repos.getBranch({ owner, repo, branch: 'main' });
-            if (main.commit.sha !== pr.merge_commit_sha) {
-              return stop('Na `main` jest już nowsza zmiana. Zgodę na wdrożenie daje się pod jej pull requestem.');
-            }
-            const author = pr.user.login;
+            const sha = main.commit.sha;
+            let prNumber = '';
 
-            // dwie akceptacje w ostatniej wersji PR
-            const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number });
-            const lastDecision = {};
-            for (const r of reviews) {
-              if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state)) lastDecision[r.user.login] = r;
-            }
-            const approvers = Object.values(lastDecision)
-              .filter(r => r.state === 'APPROVED' && r.commit_id === pr.head.sha && r.user.login !== author)
-              .map(r => r.user.login);
-            if (approvers.length < 2) {
-              return stop(`Brak dwóch akceptacji kodu w ostatniej wersji PR (są: ${approvers.join(', ') || 'brak'}). Wdrożenie zablokowane.`);
-            }
-
-            // "/wdrozenie" po scaleniu od dwóch osób z prawem zapisu, nie autora
-            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number });
-            if (comments.some(c => (c.body || '').includes(`<!-- wdrozono:${pr.merge_commit_sha} -->`))) {
-              return stop('Ta wersja jest już wdrożona.');
-            }
-            const mergedAt = new Date(pr.merged_at);
-            const consent = new Set();
-            for (const c of comments) {
-              if (!(c.body || '').trim().startsWith('/wdrozenie') || new Date(c.created_at) < mergedAt) continue;
-              if (c.user.type === 'Bot' || c.user.login === author) continue;
-              const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: c.user.login });
-              if (['admin', 'maintain', 'write'].includes(perm.permission)) consent.add(c.user.login);
-            }
-            if (consent.size < 2) {
-              return stop(`Zgoda na wdrożenie: ${consent.size}/2 (${[...consent].join(', ') || 'brak'}). Potrzebny komentarz \`/wdrozenie\` od drugiej osoby, która nie jest autorem.`);
+            if (manual) {
+              if (context.ref !== 'refs/heads/main') return stop('Wdrażać można tylko gałąź main.');
+              const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ owner, repo, commit_sha: sha });
+              const merged = prs.find(p => p.merged_at && p.merge_commit_sha === sha);
+              if (merged) prNumber = String(merged.number);
+            } else {
+              const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+              if (!pr.merged || pr.base.ref !== 'main') return stop('Wdrożyć można tylko scalony pull request do `main`.');
+              if (pr.merge_commit_sha !== sha) return stop('Na `main` jest już nowsza zmiana. Wdrożenie uruchamia się pod jej pull requestem albo przyciskiem Run workflow.');
+              prNumber = String(number);
             }
 
             core.setOutput('go', 'true');
-            core.setOutput('sha', pr.merge_commit_sha);
-            core.setOutput('pr', String(number));
+            core.setOutput('sha', sha);
+            core.setOutput('pr', prNumber);
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
-            await say(`Akceptacje kodu: ${approvers.join(', ')}. Zgody na wdrożenie: ${[...consent].join(', ')}.\nWdrażam \`${pr.merge_commit_sha.slice(0, 7)}\`: ${run}`);
+            await say(`Wdrożenie \`${sha.slice(0, 7)}\` uruchomił(a) ${context.actor}: ${run}`);
 
   wdrozenie:
     name: "Etap 4: wdrożenie na produkcję (PROD)"
@@ -215,18 +200,18 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const pr = Number(process.env.PR_NUMBER);
+            const pr = Number(process.env.PR_NUMBER) || null;
             const sha = process.env.SHA;
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             if (process.env.OUTCOME === 'success') {
-              await github.rest.issues.createComment({ owner, repo, issue_number: pr,
-                body: `Wdrożono \`${sha.slice(0, 7)}\` na produkcję: ${process.env.PROD_URL}\n${run}\n<!-- wdrozono:${sha} -->` });
+              if (pr) await github.rest.issues.createComment({ owner, repo, issue_number: pr,
+                body: `Wdrożono \`${sha.slice(0, 7)}\` na produkcję: ${process.env.PROD_URL}\n${run}` });
             } else {
               const { data: issue } = await github.rest.issues.create({ owner, repo,
                 title: `Incydent: nieudane wdrożenie ${sha.slice(0, 7)}`,
-                body: `Wdrożenie z PR #${pr} nie powiodło się.\n\nPrzebieg: ${run}\n\n` +
+                body: `Wdrożenie \`${sha.slice(0, 7)}\` (uruchomił(a) ${context.actor}) nie powiodło się.\n\nPrzebieg: ${run}\n\n` +
                       `Jeśli wymiana serwerów się rozpoczęła, serwery wróciły do poprzedniej wersji ` +
                       `(automatyczne wycofanie ASG albo krok wycofania). Poprawka powstaje w DEV i przechodzi cały proces od etapu 1.` });
-              await github.rest.issues.createComment({ owner, repo, issue_number: pr,
+              if (pr) await github.rest.issues.createComment({ owner, repo, issue_number: pr,
                 body: `Wdrożenie nieudane. Zgłoszono incydent #${issue.number}.\n${run}` });
             }
