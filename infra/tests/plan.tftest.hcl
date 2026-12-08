@@ -17,9 +17,27 @@ mock_provider "aws" {
     target = data.aws_iam_policy_document.app
     values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
   }
+  override_data {
+    target = data.aws_iam_policy_document.flow_assume
+    values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  override_data {
+    target = data.aws_iam_policy_document.lambda_assume
+    values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  override_data {
+    target = data.aws_iam_policy_document.flow
+    values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  override_data {
+    target = data.aws_iam_policy_document.ids
+    values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
 }
 
 mock_provider "random" {}
+
+mock_provider "archive" {}
 
 # niezalezne od terraform.tfvars
 variables {
@@ -150,5 +168,48 @@ run "przekierowanie_domeny_glownej" {
   assert {
     condition     = aws_lb_listener_rule.redirect[0].action[0].redirect[0].host == "aaa.example.pl" && aws_lb_listener_rule.redirect[0].action[0].redirect[0].status_code == "HTTP_301"
     error_message = "Regula ma przekierowywac 301 na glowna domene."
+  }
+}
+
+run "zabezpieczenia_na_prezentacje" {
+  command = plan
+
+  variables {
+    domain_name  = "aaa.example.pl"
+    enable_https = true
+    enable_waf   = true
+    enable_ids   = true
+    hsts_seconds = 86400
+  }
+
+  assert {
+    condition     = length(aws_cloudfront_distribution.main) == 1 && length(aws_ssm_parameter.cdn_origin_secret) == 1
+    error_message = "CDN z naglowkiem X-Origin-Verify powinien powstac przy HTTPS."
+  }
+  assert {
+    condition     = length(aws_wafv2_web_acl_association.alb) == 1 && aws_wafv2_web_acl.main[0].scope == "REGIONAL"
+    error_message = "Regionalny WAF powinien byc przypiety do ALB."
+  }
+  assert {
+    condition     = aws_flow_log.vpc[0].traffic_type == "REJECT" && aws_lambda_function.ids[0].environment[0].variables["IP_SET_NAME"] != ""
+    error_message = "IDS ma czytac odrzucone polaczenia i zasilac liste blokad WAF."
+  }
+  assert {
+    condition     = aws_ssm_parameter.config["DJANGO_HSTS_SECONDS"].value == "86400"
+    error_message = "Zly parametr HSTS."
+  }
+}
+
+run "bez_waf_i_ids_domyslnie" {
+  command = plan
+
+  variables {
+    domain_name  = "aaa.example.pl"
+    enable_https = true
+  }
+
+  assert {
+    condition     = length(aws_wafv2_web_acl.main) == 0 && length(aws_flow_log.vpc) == 0 && length(aws_lambda_function.ids) == 0
+    error_message = "Platne WAF i IDS sa domyslnie wylaczone."
   }
 }

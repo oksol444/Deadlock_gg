@@ -12,7 +12,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .forms import CommentForm, ForumPostForm, ForumReplyForm, RegisterForm
-from .models import (Build, BuildRating, Champion, Comment, ForumPost, ForumReply,
+from .models import (AuthEvent, Build, BuildRating, Champion, Comment, ForumPost, ForumReply,
                      Reaction, Summoner, UserProfile)
 
 CHAMPIONS_PER_PAGE = 15
@@ -417,3 +417,19 @@ def register_view(request):
         return redirect('index')
 
     return render(request, 'core/register.html', {'form': form})
+
+
+@login_required
+def account_security(request):
+    from .session_monitor import active_sessions, end_other_sessions
+    if request.method == 'POST':
+        ended = end_other_sessions(request)
+        messages.success(request, f"Zakończono inne sesje: {ended}.")
+        return redirect('account_security')
+    sessions = active_sessions(request.user)
+    events = AuthEvent.objects.filter(user=request.user)[:15]
+    return render(request, 'core/account_security.html', {
+        'sessions': sessions,
+        'events': events,
+        'current_key': request.session.session_key,
+    })

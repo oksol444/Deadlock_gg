@@ -46,6 +46,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'core.session_monitor.SessionActivityMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -112,7 +113,8 @@ AUTH_PASSWORD_VALIDATORS = [
 FORUM_IMAGE_MAX_MB = 5
 FORUM_IMAGE_MAX_MEGAPIXELS = 40
 
-SESSION_COOKIE_AGE = 1209600  # 14 dni
+SESSION_COOKIE_AGE = 7200  # 2 h bezczynności
+SESSION_SAVE_EVERY_REQUEST = True  # każde żądanie przedłuża sesję
 SESSION_EXPIRE_AT_BROWSER_CLOSE = False
 SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = True
@@ -197,6 +199,7 @@ LOGIN_ATTEMPTS_LIMIT = 5        # na login
 LOGIN_IP_ATTEMPTS_LIMIT = 20    # na adres IP
 LOGIN_LOCKOUT_MINUTES = 15
 LOGIN_TRUSTED_PROXIES = int(env('DJANGO_TRUSTED_PROXIES', '0'))  # 1 za ALB
+CDN_ORIGIN_SECRET = env('DJANGO_CDN_ORIGIN_SECRET', '')  # nagłówek X-Origin-Verify z CloudFront
 
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'index'

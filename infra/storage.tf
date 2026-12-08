@@ -105,8 +105,12 @@ locals {
       DB_NAME                 = aws_db_instance.main.db_name
       DB_USER                 = aws_db_instance.main.username
       AWS_STORAGE_BUCKET_NAME = aws_s3_bucket.media.bucket
+      DJANGO_HSTS_SECONDS     = tostring(var.hsts_seconds)
     },
-    local.has_domain ? { DJANGO_CSRF_TRUSTED_ORIGINS = "https://${var.domain_name}" } : {},
+    local.has_domain ? {
+      DJANGO_CSRF_TRUSTED_ORIGINS = join(",", concat(["https://${var.domain_name}"],
+      [for d in aws_cloudfront_distribution.main : "https://${d.domain_name}"]))
+    } : {},
   )
 }
 
@@ -133,7 +137,8 @@ resource "aws_ssm_parameter" "db_password" {
 locals {
   # zmiana konfiguracji = nowa wersja szablonu i wymiana serwerow
   config_hash = sha256(jsonencode({
-    config  = local.app_config
-    secrets = [aws_ssm_parameter.django_secret_key.version, aws_ssm_parameter.db_password.version]
+    config = local.app_config
+    secrets = concat([aws_ssm_parameter.django_secret_key.version, aws_ssm_parameter.db_password.version],
+    aws_ssm_parameter.cdn_origin_secret[*].version)
   }))
 }

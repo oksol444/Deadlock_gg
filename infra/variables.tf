@@ -129,3 +129,35 @@ variable "redirect_https" {
   type        = bool
   default     = false
 }
+
+# Zabezpieczenia srodowiska
+
+variable "hsts_seconds" {
+  description = "Czas waznosci naglowka Strict-Transport-Security (0 = bez HSTS)."
+  type        = number
+  default     = 0
+}
+
+variable "enable_cdn" {
+  description = "CloudFront przed strona (wymaga HTTPS). W darmowym limicie."
+  type        = bool
+  default     = true
+}
+
+variable "enable_waf" {
+  description = "AWS WAF na load balancerze (ok. 0,40 USD dziennie)."
+  type        = bool
+  default     = false
+}
+
+variable "enable_ids" {
+  description = "IDS: VPC Flow Logs + wykrywanie skanerow (Lambda); z enable_waf takze blokada IP (IPS)."
+  type        = bool
+  default     = false
+}
+
+variable "ids_min_rejects" {
+  description = "Liczba odrzuconych polaczen z jednego IP w oknie, od ktorej IP jest uznawany za skaner."
+  type        = number
+  default     = 3
+}

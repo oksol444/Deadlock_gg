@@ -17,6 +17,7 @@
                 {% if user.is_staff %}
                     <a href="/admin/" class="btn btn-outline">Panel Admina (/admin/)</a>
                 {% endif %}
+                <a href="{% url 'account_security' %}">Bezpieczeństwo konta</a>
                 <span>Zalogowany: <strong>{{ user.username }}</strong></span>
                 <form method="post" action="{% url 'logout' %}" style="display:inline;">
                     {% csrf_token %}

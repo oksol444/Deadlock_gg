@@ -220,3 +220,7 @@ input[type="file"] { color: var(--text-muted); font-size: 0.85rem; }
 
 /* --- Błędy formularzy (np. blokada logowania) --- */
 .errorlist.nonfield { background: rgba(231, 76, 60, 0.12); border-left: 4px solid var(--wr-low); padding: 0.6rem 0.8rem; border-radius: 4px; }
+
+/* bezpieczenstwo konta */
+.session-actions { margin-top: 1rem; }
+.card + .card { margin-top: 1.4rem; }

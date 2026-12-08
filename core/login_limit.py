@@ -2,6 +2,7 @@
 
 Blokada działa też dla nieistniejących loginów, więc nie zdradza, czy konto istnieje.
 """
+import hmac
 import math
 from datetime import timedelta
 
@@ -35,6 +36,9 @@ def client_ip(request):
     if not request:
         return None
     trusted = _setting('LOGIN_TRUSTED_PROXIES', 0)
+    secret = _setting('CDN_ORIGIN_SECRET', '')
+    if trusted > 0 and secret and hmac.compare_digest(request.META.get('HTTP_X_ORIGIN_VERIFY', ''), secret):
+        trusted += 1  # żądanie przez CloudFront: o jeden zaufany serwer pośredniczący więcej
     forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
     if trusted > 0 and forwarded:
         hops = [h.strip() for h in forwarded.split(',') if h.strip()]
@@ -105,6 +109,9 @@ class RateLimitedLoginMixin:
         locked, minutes, _ = lock_status(username, ip)
         if locked:
             # przy blokadzie hasło nie jest sprawdzane
+            from .session_monitor import record_event
+            from .models import AuthEvent
+            record_event(AuthEvent.LOCKED, username, self.request)
             raise forms.ValidationError(self.lockout_message, code='locked', params={'minutes': minutes})
 
         try:

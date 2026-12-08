@@ -580,3 +580,59 @@ class SecurityHeadersTests(TestCase):
     def test_register_script_served_as_file(self):
         html = self.client.get(reverse('register')).content.decode()
         self.assertIn('js/register.js', html)
+
+
+from django.test import override_settings  # noqa: E402
+
+from .models import AuthEvent, UserSession  # noqa: E402
+
+
+class SessionMonitoringTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('ala', password='Dobre1234!')
+
+    def login(self, client, password='Dobre1234!', agent='Test'):
+        return client.post(reverse('login'), {'username': 'ala', 'password': password}, HTTP_USER_AGENT=agent)
+
+    def test_login_failed_and_logout_are_logged(self):
+        self.login(self.client, password='zle')
+        self.login(self.client)
+        self.client.post(reverse('logout'))
+        kinds = list(AuthEvent.objects.filter(username__iexact='ala').order_by('created_at').values_list('kind', flat=True))
+        self.assertEqual(kinds, [AuthEvent.FAILED, AuthEvent.LOGIN, AuthEvent.LOGOUT])
+        self.assertIsNotNone(UserSession.objects.get(user=self.user).ended_at)
+
+    def test_page_lists_sessions_and_history(self):
+        self.login(self.client, agent='Przegladarka-A')
+        r = self.client.get(reverse('account_security'))
+        self.assertContains(r, 'to urządzenie')
+        self.assertContains(r, 'Przegladarka-A')
+        self.assertContains(r, 'Zalogowanie')
+
+    def test_end_other_sessions(self):
+        other = self.client_class()
+        self.login(other, agent='Telefon')
+        self.login(self.client, agent='Laptop')
+        self.assertEqual(self.client.get(reverse('account_security')).context['sessions'].count(), 2)
+        self.client.post(reverse('account_security'))
+        self.assertEqual(other.get(reverse('account_security')).status_code, 302)  # wylogowany
+        self.assertEqual(self.client.get(reverse('account_security')).status_code, 200)
+        self.assertTrue(AuthEvent.objects.filter(kind=AuthEvent.REVOKED).exists())
+
+    def test_page_requires_login(self):
+        self.assertEqual(self.client.get(reverse('account_security')).status_code, 302)
+
+    def test_locked_attempt_is_logged(self):
+        for _ in range(6):
+            self.login(self.client, password='zle')
+        self.assertTrue(AuthEvent.objects.filter(kind=AuthEvent.LOCKED, username='ala').exists())
+
+    @override_settings(LOGIN_TRUSTED_PROXIES=1, CDN_ORIGIN_SECRET='tajne')
+    def test_client_ip_behind_cloudfront(self):
+        from .login_limit import client_ip
+        from django.test import RequestFactory
+        rf = RequestFactory()
+        via_cdn = rf.get('/', HTTP_X_FORWARDED_FOR='1.1.1.1, 9.9.9.9, 52.0.0.1', HTTP_X_ORIGIN_VERIFY='tajne')
+        self.assertEqual(client_ip(via_cdn), '9.9.9.9')
+        forged = rf.get('/', HTTP_X_FORWARDED_FOR='9.9.9.9, 203.0.113.5', HTTP_X_ORIGIN_VERIFY='zle')
+        self.assertEqual(client_ip(forged), '203.0.113.5')
