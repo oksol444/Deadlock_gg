@@ -53,7 +53,7 @@ def update_blocklist(name, ip_set_id, addresses):
         try:
             waf.update_ip_set(Name=name, Scope='REGIONAL', Id=ip_set_id,
                               Addresses=addresses, LockToken=current['LockToken'],
-                              Description='Adresy IP wykryte przez IDS (skanowanie portow).')
+                              Description='Adresy IP wykryte przez IDS - skanowanie portow')
             return set(current['IPSet']['Addresses'])
         except waf.exceptions.WAFOptimisticLockException:
             time.sleep(1)

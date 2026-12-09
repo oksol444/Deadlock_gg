@@ -10,7 +10,7 @@ resource "aws_wafv2_ip_set" "blocked" {
   count = local.waf_active ? 1 : 0
 
   name               = "${local.name}-zablokowane-ip"
-  description        = "Adresy IP wykryte przez IDS (skanowanie portow)."
+  description        = "Adresy IP wykryte przez IDS - skanowanie portow"
   scope              = "REGIONAL"
   ip_address_version = "IPV4"
   addresses          = []
