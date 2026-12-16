@@ -41,6 +41,7 @@ MIDDLEWARE = [
     'core.middleware.HealthCheckMiddleware',  # przed kontrolą ALLOWED_HOSTS
     'django.middleware.security.SecurityMiddleware',
     'core.middleware.SecurityHeadersMiddleware',
+    'core.middleware.RejectNullBytesMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',

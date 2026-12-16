@@ -37,7 +37,9 @@ def client_ip(request):
         return None
     trusted = _setting('LOGIN_TRUSTED_PROXIES', 0)
     secret = _setting('CDN_ORIGIN_SECRET', '')
-    if trusted > 0 and secret and hmac.compare_digest(request.META.get('HTTP_X_ORIGIN_VERIFY', ''), secret):
+    sent = request.META.get('HTTP_X_ORIGIN_VERIFY', '')
+    # bajty, bo compare_digest nie przyjmuje tekstu spoza ASCII
+    if trusted > 0 and secret and hmac.compare_digest(sent.encode(), secret.encode()):
         trusted += 1  # żądanie przez CloudFront: o jeden zaufany serwer pośredniczący więcej
     forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
     if trusted > 0 and forwarded:
@@ -48,7 +50,8 @@ def client_ip(request):
 
 
 def _normalize(username):
-    return (username or '').strip().lower()[:150]
+    # PostgreSQL nie przyjmuje znaku NUL
+    return (username or '').replace('\x00', '').strip().lower()[:150]
 
 
 def _recent_failures(**filters):

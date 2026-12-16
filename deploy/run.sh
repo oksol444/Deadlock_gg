@@ -11,6 +11,10 @@ ENV_LINES="$("$VENV/bin/python" deploy/load_ssm_env.py)"
 set -a; eval "$ENV_LINES"; set +a
 unset ENV_LINES
 export DJANGO_ENV=production
+# certyfikat RDS z obrazu: pełna weryfikacja serwera bazy
+if [ -f /opt/deadlock/rds-ca.pem ]; then
+  export DB_SSLMODE=verify-full PGSSLROOTCERT=/opt/deadlock/rds-ca.pem
+fi
 
 case "${1:-web}" in
   web)

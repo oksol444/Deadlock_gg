@@ -24,16 +24,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
 
       - name: Instalacja narzędzi
         run: |
-          pip install -r requirements.txt "bandit[toml]>=1.8" "pip-audit>=2.7" "checkov>=3.2"
+          pip install -r requirements.txt "bandit[toml]>=1.8" "pip-audit>=2.7" "checkov==3.4.15"
           mkdir -p reports
 
       - name: Bandit - błędy bezpieczeństwa w kodzie Python
@@ -93,11 +93,13 @@ jobs:
             terraform -chdir=infra/bootstrap validate -no-color
           } 2>&1 | tee reports/terraform.txt
 
-      - name: Checkov - bezpieczeństwo infrastruktury (informacyjnie)
+      - name: Checkov - bezpieczeństwo infrastruktury (CIS AWS)
+        id: checkov
         continue-on-error: true
         run: |
-          checkov -d infra --framework terraform --quiet --compact --soft-fail \
-            -o cli -o json --output-file-path reports/ > reports/checkov.txt 2>&1 || true
+          # wyjątki z uzasadnieniem: .checkov.yaml
+          set -o pipefail
+          checkov -d infra --config-file .checkov.yaml | tee reports/checkov.txt
 
       - name: Podsumowanie etapu 1
         if: always()
@@ -113,12 +115,12 @@ jobs:
             echo "| Gitleaks (sekrety w kodzie) | $(s '${{ steps.secrets.outcome }}') |"
             echo "| Django check --deploy | $(s '${{ steps.django.outcome }}') |"
             echo "| Terraform fmt / validate / test | $(s '${{ steps.terraform.outcome }}') |"
-            echo "| Checkov (infrastruktura) | informacyjnie |"
+            echo "| Checkov (infrastruktura, wyjątki w .checkov.yaml) | $(s '${{ steps.checkov.outcome }}') |"
             echo ""
             echo "Pełny raport: artefakt **raport-etap-1-analiza-statyczna**."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: always()
         with:
           name: raport-etap-1-analiza-statyczna
@@ -129,7 +131,7 @@ jobs:
         if: always()
         run: |
           for r in "${{ steps.bandit.outcome }}" "${{ steps.deps.outcome }}" "${{ steps.secrets.outcome }}" \
-                   "${{ steps.django.outcome }}" "${{ steps.terraform.outcome }}"; do
+                   "${{ steps.django.outcome }}" "${{ steps.terraform.outcome }}" "${{ steps.checkov.outcome }}"; do
             if [ "$r" != "success" ]; then
               echo "::error::Etap 1 nie przeszedł - zmiana wraca do autora. Szczegóły w podsumowaniu i raporcie."
               exit 1
@@ -164,9 +166,9 @@ jobs:
       DB_SSLMODE: disable
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -242,7 +244,7 @@ jobs:
             echo "Pełny raport: artefakt **raport-etap-2-weryfikacja-dynamiczna** (m.in. zap.html)."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: always()
         with:
           name: raport-etap-2-weryfikacja-dynamiczna

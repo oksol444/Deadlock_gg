@@ -3,6 +3,8 @@
 domain_name  = "aaa.lashdiff.me"
 enable_https = true
 
+db_deletion_protection = true
+
 budget_alert_email = ""
 budget_limit_usd   = 20
 

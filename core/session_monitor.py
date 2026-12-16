@@ -26,7 +26,7 @@ def _agent(request):
 
 
 def record_event(kind, username, request=None, user=None):
-    username = (username or '').strip()[:150]
+    username = (username or '').replace('\x00', '').strip()[:150]
     if user is None and username:
         user = User.objects.filter(username__iexact=username).first()
     ip = _ip(request)

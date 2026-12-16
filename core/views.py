@@ -274,7 +274,7 @@ def forum_list(request):
              .order_by('-created_at'))
     if query:
         posts = posts.filter(Q(title__icontains=query) | Q(content__icontains=query))
-    if champion_filter.isdigit():
+    if champion_filter.isdecimal():  # isdigit() przepuszcza np. "²"
         posts = posts.filter(champion_id=int(champion_filter))
 
     form = ForumPostForm()
@@ -413,7 +413,7 @@ def register_view(request):
         user = form.save()
         UserProfile.objects.get_or_create(user=user)
         login(request, user)
-        messages.success(request, f"Konto {user.username} zostało utworzone. Sesja ważna przez 14 dni.")
+        messages.success(request, f"Konto {user.username} zostało utworzone.")
         return redirect('index')
 
     return render(request, 'core/register.html', {'form': form})

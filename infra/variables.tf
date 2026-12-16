@@ -96,6 +96,18 @@ variable "db_skip_final_snapshot" {
   default     = true
 }
 
+variable "db_deletion_protection" {
+  description = "Blokada usuniecia bazy. Przed terraform destroy ustaw false i wykonaj apply."
+  type        = bool
+  default     = false
+}
+
+variable "logs_retention_days" {
+  description = "Ile dni trzymac dzienniki audytu w S3."
+  type        = number
+  default     = 90
+}
+
 # Koszty
 
 variable "budget_alert_email" {

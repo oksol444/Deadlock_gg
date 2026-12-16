@@ -636,3 +636,60 @@ class SessionMonitoringTests(TestCase):
         self.assertEqual(client_ip(via_cdn), '9.9.9.9')
         forged = rf.get('/', HTTP_X_FORWARDED_FOR='9.9.9.9, 203.0.113.5', HTTP_X_ORIGIN_VERIFY='zle')
         self.assertEqual(client_ip(forged), '203.0.113.5')
+
+
+class HostileInputTests(BaseDataMixin, TestCase):
+    """Błędy znalezione w testach z agentem AI: nietypowe dane dawały 500 zamiast obsługi."""
+
+    def test_unicode_digit_in_champion_filter(self):
+        self.assertEqual(self.client.get(reverse('forum_list'), {'champion': '²'}).status_code, 200)
+
+    def test_null_byte_in_query_is_rejected(self):
+        for url in (reverse('index'), reverse('forum_list')):
+            self.assertEqual(self.client.get(url + '?q=a%00b').status_code, 400)
+
+    def test_null_byte_in_login(self):
+        r = self.client.post(reverse('login'), {'username': 'a\x00b', 'password': 'x'})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(AuthEvent.objects.filter(username__contains='\x00').exists())
+
+    @override_settings(LOGIN_TRUSTED_PROXIES=1, CDN_ORIGIN_SECRET='tajne')
+    def test_non_ascii_origin_header(self):
+        r = self.client.post(reverse('login'), {'username': 'a', 'password': 'x'},
+                             HTTP_X_ORIGIN_VERIFY='ż', HTTP_X_FORWARDED_FOR='203.0.113.5')
+        self.assertEqual(r.status_code, 200)
+
+
+class AccessControlTests(BaseDataMixin, TestCase):
+    """Każda operacja na cudzych danych i wejście do panelu bez uprawnień musi być odrzucone."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user('wlasciciel', password='Haslo1234!')
+        self.other = User.objects.create_user('obcy', password='Haslo1234!')
+        self.post = ForumPost.objects.create(author=self.owner, title='t', content='c')
+        self.reply = ForumReply.objects.create(author=self.owner, post=self.post, content='c')
+        self.urls = [reverse('edit_forum_post', args=[self.post.pk]), reverse('delete_forum_post', args=[self.post.pk]),
+                     reverse('edit_forum_reply', args=[self.reply.pk]), reverse('delete_forum_reply', args=[self.reply.pk])]
+
+    def test_foreign_content(self):
+        self.client.force_login(self.other)
+        for url in self.urls:
+            self.assertEqual(self.client.post(url, {'title': 'x', 'content': 'x'}).status_code, 403, url)
+        self.assertTrue(ForumPost.objects.filter(pk=self.post.pk, title='t').exists())
+
+    def test_anonymous(self):
+        for url in self.urls:
+            self.assertRedirects(self.client.post(url), f"{reverse('login')}?next={url}", fetch_redirect_response=False)
+
+    def test_admin_panel_requires_staff(self):
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get('/admin/').status_code, 302)
+
+    def test_get_does_not_delete(self):
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(self.urls[1]).status_code, 405)
+
+    def test_open_redirect_blocked(self):
+        self.client.force_login(self.owner)
+        r = self.client.post(self.urls[3], {'next': 'https://zly.example/'})
+        self.assertRedirects(r, reverse('forum_detail', args=[self.post.pk]), fetch_redirect_response=False)
