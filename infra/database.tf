@@ -21,8 +21,9 @@ resource "aws_db_parameter_group" "main" {
   description = "Deadlock.gg: ustawienia wg CIS PostgreSQL"
 
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot" # wartosc domyslna; inaczej plan stale pokazuje zmiane
   }
 
   dynamic "parameter" {

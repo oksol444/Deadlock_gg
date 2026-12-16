@@ -17,8 +17,8 @@ akceptacje, a każdy błąd zwraca zmianę do autora.
 | Błąd na produkcji | PROD | ASG sam wycofuje nieudaną wymianę serwerów (auto rollback), po nieudanym teście dymnym pipeline wraca do poprzedniej wersji, zgłasza incydent (issue) | `deploy.yml`, `infra/compute.tf` |
 
 **Progi blokowania:**
-- **Blokują:** błędy wysokie (Bandit, OWASP ZAP), każda znana podatność w zależnościach, każdy wykryty sekret oraz błąd testów lub Terraform.
-- **Nie blokują automatycznie:** zgłoszenia średnie i wyniki Checkov. Decydują o nich obaj recenzenci.
+- **Blokują:** błędy wysokie (Bandit, OWASP ZAP), każda znana podatność w zależnościach, każdy wykryty sekret, niezgodność Checkov bez wyjątku w `.checkov.yaml` oraz błąd testów lub Terraform.
+- **Nie blokują automatycznie:** zgłoszenia średnie. Decydują o nich obaj recenzenci.
 - **Fałszywe alarmy:** wpis w `ci/zap-wyjatki.txt` albo `# nosec` z uzasadnieniem. To zmiana w kodzie, więc wymaga akceptacji obu recenzentów.
 
 **Ograniczenie GitHuba:** nie da się wymusić osobnego „Approve” dla każdego z etapów 1–3. Jedna akceptacja PR od każdego recenzenta oznacza zgodę na etapy 1–3, a lista kontrolna w szablonie PR dokumentuje, co zostało sprawdzone. Etap 4 ma osobne zgody (komentarze `/wdrozenie`).
