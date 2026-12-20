@@ -580,3 +580,116 @@ class SecurityHeadersTests(TestCase):
     def test_register_script_served_as_file(self):
         html = self.client.get(reverse('register')).content.decode()
         self.assertIn('js/register.js', html)
+
+
+from django.test import override_settings  # noqa: E402
+
+from .models import AuthEvent, UserSession  # noqa: E402
+
+
+class SessionMonitoringTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('ala', password='Dobre1234!')
+
+    def login(self, client, password='Dobre1234!', agent='Test'):
+        return client.post(reverse('login'), {'username': 'ala', 'password': password}, HTTP_USER_AGENT=agent)
+
+    def test_login_failed_and_logout_are_logged(self):
+        self.login(self.client, password='zle')
+        self.login(self.client)
+        self.client.post(reverse('logout'))
+        kinds = list(AuthEvent.objects.filter(username__iexact='ala').order_by('created_at').values_list('kind', flat=True))
+        self.assertEqual(kinds, [AuthEvent.FAILED, AuthEvent.LOGIN, AuthEvent.LOGOUT])
+        self.assertIsNotNone(UserSession.objects.get(user=self.user).ended_at)
+
+    def test_page_lists_sessions_and_history(self):
+        self.login(self.client, agent='Przegladarka-A')
+        r = self.client.get(reverse('account_security'))
+        self.assertContains(r, 'to urządzenie')
+        self.assertContains(r, 'Przegladarka-A')
+        self.assertContains(r, 'Zalogowanie')
+
+    def test_end_other_sessions(self):
+        other = self.client_class()
+        self.login(other, agent='Telefon')
+        self.login(self.client, agent='Laptop')
+        self.assertEqual(self.client.get(reverse('account_security')).context['sessions'].count(), 2)
+        self.client.post(reverse('account_security'))
+        self.assertEqual(other.get(reverse('account_security')).status_code, 302)  # wylogowany
+        self.assertEqual(self.client.get(reverse('account_security')).status_code, 200)
+        self.assertTrue(AuthEvent.objects.filter(kind=AuthEvent.REVOKED).exists())
+
+    def test_page_requires_login(self):
+        self.assertEqual(self.client.get(reverse('account_security')).status_code, 302)
+
+    def test_locked_attempt_is_logged(self):
+        for _ in range(6):
+            self.login(self.client, password='zle')
+        self.assertTrue(AuthEvent.objects.filter(kind=AuthEvent.LOCKED, username='ala').exists())
+
+    @override_settings(LOGIN_TRUSTED_PROXIES=1, CDN_ORIGIN_SECRET='tajne')
+    def test_client_ip_behind_cloudfront(self):
+        from .login_limit import client_ip
+        from django.test import RequestFactory
+        rf = RequestFactory()
+        via_cdn = rf.get('/', HTTP_X_FORWARDED_FOR='1.1.1.1, 9.9.9.9, 52.0.0.1', HTTP_X_ORIGIN_VERIFY='tajne')
+        self.assertEqual(client_ip(via_cdn), '9.9.9.9')
+        forged = rf.get('/', HTTP_X_FORWARDED_FOR='9.9.9.9, 203.0.113.5', HTTP_X_ORIGIN_VERIFY='zle')
+        self.assertEqual(client_ip(forged), '203.0.113.5')
+
+
+class HostileInputTests(BaseDataMixin, TestCase):
+    """Błędy znalezione w testach z agentem AI: nietypowe dane dawały 500 zamiast obsługi."""
+
+    def test_unicode_digit_in_champion_filter(self):
+        self.assertEqual(self.client.get(reverse('forum_list'), {'champion': '²'}).status_code, 200)
+
+    def test_null_byte_in_query_is_rejected(self):
+        for url in (reverse('index'), reverse('forum_list')):
+            self.assertEqual(self.client.get(url + '?q=a%00b').status_code, 400)
+
+    def test_null_byte_in_login(self):
+        r = self.client.post(reverse('login'), {'username': 'a\x00b', 'password': 'x'})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(AuthEvent.objects.filter(username__contains='\x00').exists())
+
+    @override_settings(LOGIN_TRUSTED_PROXIES=1, CDN_ORIGIN_SECRET='tajne')
+    def test_non_ascii_origin_header(self):
+        r = self.client.post(reverse('login'), {'username': 'a', 'password': 'x'},
+                             HTTP_X_ORIGIN_VERIFY='ż', HTTP_X_FORWARDED_FOR='203.0.113.5')
+        self.assertEqual(r.status_code, 200)
+
+
+class AccessControlTests(BaseDataMixin, TestCase):
+    """Każda operacja na cudzych danych i wejście do panelu bez uprawnień musi być odrzucone."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user('wlasciciel', password='Haslo1234!')
+        self.other = User.objects.create_user('obcy', password='Haslo1234!')
+        self.post = ForumPost.objects.create(author=self.owner, title='t', content='c')
+        self.reply = ForumReply.objects.create(author=self.owner, post=self.post, content='c')
+        self.urls = [reverse('edit_forum_post', args=[self.post.pk]), reverse('delete_forum_post', args=[self.post.pk]),
+                     reverse('edit_forum_reply', args=[self.reply.pk]), reverse('delete_forum_reply', args=[self.reply.pk])]
+
+    def test_foreign_content(self):
+        self.client.force_login(self.other)
+        for url in self.urls:
+            self.assertEqual(self.client.post(url, {'title': 'x', 'content': 'x'}).status_code, 403, url)
+        self.assertTrue(ForumPost.objects.filter(pk=self.post.pk, title='t').exists())
+
+    def test_anonymous(self):
+        for url in self.urls:
+            self.assertRedirects(self.client.post(url), f"{reverse('login')}?next={url}", fetch_redirect_response=False)
+
+    def test_admin_panel_requires_staff(self):
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get('/admin/').status_code, 302)
+
+    def test_get_does_not_delete(self):
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(self.urls[1]).status_code, 405)
+
+    def test_open_redirect_blocked(self):
+        self.client.force_login(self.owner)
+        r = self.client.post(self.urls[3], {'next': 'https://zly.example/'})
+        self.assertRedirects(r, reverse('forum_detail', args=[self.post.pk]), fetch_redirect_response=False)

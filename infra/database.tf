@@ -14,6 +14,50 @@ resource "random_password" "db" {
   override_special = "!#%^*-_=+" # RDS nie przyjmuje znakow / @ " i spacji
 }
 
+# CIS PostgreSQL: dziennik polaczen i zmian uprawnien, tylko TLS i SCRAM
+resource "aws_db_parameter_group" "main" {
+  name_prefix = "${local.name}-pg${var.db_engine_version}-"
+  family      = "postgres${var.db_engine_version}"
+  description = "Deadlock.gg: ustawienia wg CIS PostgreSQL"
+
+  parameter {
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot" # wartosc domyslna; inaczej plan stale pokazuje zmiane
+  }
+
+  dynamic "parameter" {
+    for_each = {
+      "rds.accepted_password_auth_method" = "scram"
+      "log_connections"                   = "1"
+      "log_disconnections"                = "1"
+      "log_statement"                     = "ddl"
+      "log_lock_waits"                    = "1"
+      "pgaudit.log"                       = "ddl,role"
+    }
+    content {
+      name  = parameter.key
+      value = parameter.value
+    }
+  }
+
+  # biblioteki ladowane przy starcie - dziala po restarcie bazy
+  parameter {
+    name         = "shared_preload_libraries"
+    value        = "pg_stat_statements,pg_tle,pgaudit"
+    apply_method = "pending-reboot"
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_cloudwatch_log_group" "db" {
+  name              = "/aws/rds/instance/${local.name}-db/postgresql"
+  retention_in_days = 30
+}
+
 resource "aws_db_instance" "main" {
   identifier = "${local.name}-db"
 
@@ -39,11 +83,16 @@ resource "aws_db_instance" "main" {
   backup_retention_period = 1
   copy_tags_to_snapshot   = true
 
-  # srodowisko studenckie - w produkcji deletion_protection = true
-  deletion_protection       = false
+  parameter_group_name            = aws_db_parameter_group.main.name
+  enabled_cloudwatch_logs_exports = ["postgresql"]
+
+  # przed terraform destroy: apply z -var db_deletion_protection=false
+  deletion_protection       = var.db_deletion_protection
   skip_final_snapshot       = var.db_skip_final_snapshot
   final_snapshot_identifier = var.db_skip_final_snapshot ? null : "${local.name}-db-final"
   apply_immediately         = true
 
   tags = { Name = "${local.name}-db" }
+
+  depends_on = [aws_cloudwatch_log_group.db]
 }

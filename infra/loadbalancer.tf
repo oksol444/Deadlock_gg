@@ -10,6 +10,14 @@ resource "aws_lb" "main" {
   drop_invalid_header_fields = true # ochrona przed request smuggling
   idle_timeout               = 60
   enable_deletion_protection = false
+
+  access_logs {
+    bucket  = aws_s3_bucket.logs.id
+    prefix  = "alb"
+    enabled = true
+  }
+
+  depends_on = [aws_s3_bucket_policy.logs]
 }
 
 resource "aws_lb_target_group" "app" {
@@ -60,7 +68,7 @@ resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.main.arn
   port              = 443
   protocol          = "HTTPS"
-  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06" # tylko TLS 1.2 i 1.3
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-Res-2021-06" # TLS 1.2 i 1.3, tylko szyfry AEAD
   certificate_arn   = aws_acm_certificate_validation.main[0].certificate_arn
 
   default_action {

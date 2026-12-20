@@ -1,0 +1,47 @@
+# Checkov blokuje etap 1 CI. Wyjatek = swiadome odstepstwo z uzasadnieniem (szerzej: docs/BENCHMARKI.md).
+framework: [terraform]
+var-file: [infra/env/prod.tfvars]
+quiet: true
+compact: true
+skip-check:
+  # Koszt ponad budzet projektu studenckiego
+  - CKV_AWS_157   # Multi-AZ podwaja koszt bazy
+  - CKV_AWS_118   # enhanced monitoring RDS
+  - CKV_AWS_353   # performance insights RDS
+  - CKV_AWS_126   # monitoring EC2 co 1 min
+  - CKV_AWS_145   # wlasny klucz KMS (1 USD/mies. za klucz); jest SSE-S3
+  - CKV_AWS_337   # jw. dla SSM; sekrety szyfruje klucz aws/ssm
+  - CKV_AWS_35    # jw. dla CloudTrail
+  - CKV_AWS_158   # jw. dla CloudWatch Logs
+  - CKV_AWS_338   # logi CloudWatch krocej niz rok; slad audytowy jest w S3
+  - CKV2_AWS_31   # logi WAF; WAF dziala tylko na czas prezentacji
+  # Zablokowane na tym koncie albo w tym planie AWS
+  - CKV_AWS_144   # replikacja do innego regionu zabroniona polityka konta
+  # Architektura
+  - CKV_AWS_88    # serwery maja publiczny IP tylko do ruchu wychodzacego (bez NAT Gateway ~35 USD/mies.)
+  - CKV_AWS_130   # jw., podsieci publiczne
+  - CKV_AWS_260   # port 80 tylko przekierowuje na HTTPS
+  - CKV_AWS_378   # HTTP miedzy ALB a serwerami wewnatrz VPC
+  - CKV_AWS_150   # ALB bez danych, odtwarzany z kodu
+  - CKV_AWS_161   # logowanie IAM do bazy; jest haslo 32 znaki + SCRAM + TLS
+  - CKV_AWS_135   # instancja budujaca obraz, dziala kilka minut
+  - CKV_AWS_394   # strefy przycinane do dwoch przez slice()
+  - CKV2_AWS_34   # parametry String nie sa sekretami; sekrety to SecureString
+  # CloudFront: domyslny certyfikat *.cloudfront.net, WAF stoi na ALB
+  - CKV_AWS_174
+  - CKV2_AWS_42
+  - CKV_AWS_68
+  - CKV2_AWS_47
+  - CKV2_AWS_76
+  - CKV_AWS_86    # zadania do aplikacji widac w dzienniku ALB
+  - CKV_AWS_305   # strona glowna pochodzi z aplikacji
+  - CKV_AWS_310   # jeden origin
+  - CKV_AWS_374   # strona dostepna ze wszystkich krajow
+  - CKV2_AWS_32   # naglowki bezpieczenstwa ustawia Django
+  # S3
+  - CKV2_AWS_62   # powiadomienia o obiektach niepotrzebne
+  - CKV_AWS_18    # dostep do obiektow rejestruje CloudTrail (zdarzenia danych)
+  - CKV2_AWS_61   # stan Terraform bez wygaszania; pozostale buckety maja lifecycle
+  # CloudTrail / IDS
+  - CKV_AWS_252   # powiadomienia SNS o nowych plikach logow
+  - CKV2_AWS_10   # CloudTrail -> CloudWatch Logs: nastepny krok (alerty CIS 5.x)

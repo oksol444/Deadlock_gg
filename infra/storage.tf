@@ -33,6 +33,58 @@ resource "aws_s3_bucket_ownership_controls" "media" {
   }
 }
 
+data "aws_iam_policy_document" "media_tls_only" {
+  statement {
+    sid       = "TylkoHTTPS"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.media.arn, "${aws_s3_bucket.media.arn}/*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "media" {
+  bucket = aws_s3_bucket.media.id
+  policy = data.aws_iam_policy_document.media_tls_only.json
+
+  depends_on = [aws_s3_bucket_public_access_block.media]
+}
+
+resource "aws_s3_bucket_versioning" "media" {
+  bucket = aws_s3_bucket.media.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "media" {
+  bucket = aws_s3_bucket.media.id
+
+  rule {
+    id     = "stare-wersje"
+    status = "Enabled"
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.media]
+}
+
 # Rola IAM serwerow (tylko wlasne parametry i bucket)
 
 data "aws_iam_policy_document" "ec2_assume" {
@@ -105,8 +157,12 @@ locals {
       DB_NAME                 = aws_db_instance.main.db_name
       DB_USER                 = aws_db_instance.main.username
       AWS_STORAGE_BUCKET_NAME = aws_s3_bucket.media.bucket
+      DJANGO_HSTS_SECONDS     = tostring(var.hsts_seconds)
     },
-    local.has_domain ? { DJANGO_CSRF_TRUSTED_ORIGINS = "https://${var.domain_name}" } : {},
+    local.has_domain ? {
+      DJANGO_CSRF_TRUSTED_ORIGINS = join(",", concat(["https://${var.domain_name}"],
+      [for d in aws_cloudfront_distribution.main : "https://${d.domain_name}"]))
+    } : {},
   )
 }
 
@@ -133,7 +189,8 @@ resource "aws_ssm_parameter" "db_password" {
 locals {
   # zmiana konfiguracji = nowa wersja szablonu i wymiana serwerow
   config_hash = sha256(jsonencode({
-    config  = local.app_config
-    secrets = [aws_ssm_parameter.django_secret_key.version, aws_ssm_parameter.db_password.version]
+    config = local.app_config
+    secrets = concat([aws_ssm_parameter.django_secret_key.version, aws_ssm_parameter.db_password.version],
+    aws_ssm_parameter.cdn_origin_secret[*].version)
   }))
 }

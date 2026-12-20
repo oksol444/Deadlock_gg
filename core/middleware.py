@@ -17,6 +17,18 @@ class SecurityHeadersMiddleware:
         return response
 
 
+class RejectNullBytesMiddleware:
+    """400 dla znaku NUL w adresie (PostgreSQL zgłasza na nim błąd, czyli 500)."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if '%00' in request.META.get('QUERY_STRING', '') or '\x00' in request.path:
+            return HttpResponse('Nieprawidłowe żądanie.', status=400, content_type='text/plain; charset=utf-8')
+        return self.get_response(request)
+
+
 class HealthCheckMiddleware:
     """/health/ dla ALB - przed kontrolą ALLOWED_HOSTS; 503, gdy brak połączenia z bazą."""
 

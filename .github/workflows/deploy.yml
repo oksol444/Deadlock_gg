@@ -32,7 +32,7 @@ jobs:
       pr: ${{ steps.check.outputs.pr }}
     steps:
       - id: check
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -100,7 +100,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ needs.zgody.outputs.sha }}
           fetch-depth: 0 # git bundle
@@ -108,7 +108,7 @@ jobs:
       - name: Gałąź main wskazuje wdrażany commit
         run: git checkout -B main "$SHA"
 
-      - uses: aws-actions/configure-aws-credentials@v5
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           role-session-name: deadlock-deploy-${{ github.run_id }}
@@ -201,7 +201,7 @@ jobs:
 
       - name: Wynik, incydent i ślad audytowy
         if: always()
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           OUTCOME: ${{ job.status }}
           PR_NUMBER: ${{ needs.zgody.outputs.pr }}

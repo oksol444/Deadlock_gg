@@ -2,7 +2,7 @@
 from django.contrib import admin
 from .login_limit import RateLimitedAdminAuthenticationForm, lock_status, unlock
 from .models import (Build, BuildRating, Champion, Comment, ForumPost, ForumReply, Item,
-                     LoginAttempt, Reaction, Summoner, UserProfile)
+                     AuthEvent, LoginAttempt, Reaction, Summoner, UserProfile, UserSession)
 
 # Ten sam limit prób obowiązuje przy logowaniu do /admin/
 admin.site.login_form = RateLimitedAdminAuthenticationForm
@@ -100,3 +100,25 @@ class LoginAttemptAdmin(admin.ModelAdmin):
         for username, ip in set(queryset.values_list('username', 'ip_address')):
             removed += unlock(username=username) + unlock(ip=ip)
         self.message_user(request, f"Odblokowano. Usunięto {removed} nieudanych prób.")
+
+
+@admin.register(AuthEvent)
+class AuthEventAdmin(admin.ModelAdmin):
+    list_display = ('created_at', 'kind', 'username', 'ip_address', 'user_agent')
+    list_filter = ('kind', 'created_at')
+    search_fields = ('username', 'ip_address')
+    readonly_fields = ('user', 'username', 'kind', 'ip_address', 'user_agent', 'created_at')
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(UserSession)
+class UserSessionAdmin(admin.ModelAdmin):
+    list_display = ('user', 'ip_address', 'created_at', 'last_seen', 'ended_at')
+    list_filter = ('ended_at',)
+    search_fields = ('user__username', 'ip_address')
+    readonly_fields = ('user', 'session_key', 'ip_address', 'user_agent', 'created_at', 'last_seen', 'ended_at')
+
+    def has_add_permission(self, request):
+        return False
