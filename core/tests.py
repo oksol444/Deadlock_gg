@@ -651,7 +651,8 @@ class HostileInputTests(BaseDataMixin, TestCase):
     def test_null_byte_in_login(self):
         r = self.client.post(reverse('login'), {'username': 'a\x00b', 'password': 'x'})
         self.assertEqual(r.status_code, 200)
-        self.assertFalse(AuthEvent.objects.filter(username__contains='\x00').exists())
+        # sprawdzenie w Pythonie: PostgreSQL odrzuca NUL także w zapytaniu
+        self.assertNotIn('\x00', ''.join(AuthEvent.objects.values_list('username', flat=True)))
 
     @override_settings(LOGIN_TRUSTED_PROXIES=1, CDN_ORIGIN_SECRET='tajne')
     def test_non_ascii_origin_header(self):
