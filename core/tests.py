@@ -694,3 +694,12 @@ class AccessControlTests(BaseDataMixin, TestCase):
         self.client.force_login(self.owner)
         r = self.client.post(self.urls[3], {'next': 'https://zly.example/'})
         self.assertRedirects(r, reverse('forum_detail', args=[self.post.pk]), fetch_redirect_response=False)
+
+
+
+class FooterTests(TestCase):
+    def test_footer_on_pages(self):
+        for url in (reverse('index'), reverse('forum_list'), reverse('login')):
+            r = self.client.get(url)
+            self.assertContains(r, 'class="site-footer"', msg_prefix=url)
+            self.assertContains(r, 'deadlock-api.com', msg_prefix=url)

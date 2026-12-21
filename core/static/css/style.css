@@ -224,3 +224,9 @@ input[type="file"] { color: var(--text-muted); font-size: 0.85rem; }
 /* bezpieczenstwo konta */
 .session-actions { margin-top: 1rem; }
 .card + .card { margin-top: 1.4rem; }
+
+/* stopka */
+.site-footer { border-top: 1px solid var(--border-color); background: var(--bg-header); margin-top: 2.5rem; }
+.footer-inner { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; justify-content: space-between; margin: 0 auto; padding: 1.2rem; color: var(--text-muted); font-size: 0.85rem; }
+.footer-inner a { color: var(--accent-amber); text-decoration: none; }
+.footer-inner a:hover { text-decoration: underline; }
