@@ -32,6 +32,7 @@ infra/terraform.tfvars
 infra/*.tfplan
 infra/crash.log
 infra/*.bundle
+infra/.build/
 infra/*.log
 infra/plan.txt
 infra/bootstrap/.terraform/

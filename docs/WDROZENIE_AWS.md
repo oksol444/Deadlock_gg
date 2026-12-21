@@ -34,7 +34,7 @@ wystawienie certyfikatu ACM, dodaje listener HTTPS:443 i przełącza HTTP:80 na 
 |---|---|
 | Nowa wersja aplikacji | zmień `app_version` (np. `v2`) → `terraform apply` (nowy AMI, wymiana serwerów bez przerwy) |
 | Konto administratora | Session Manager na serwerze → polecenie z outputu `create_admin_command` |
-| Usunięcie wszystkiego | `terraform destroy` |
+| Usunięcie wszystkiego | `terraform apply` z `-var db_deletion_protection=false`, potem `terraform destroy` |
 
 Plik `terraform.tfstate` zawiera hasło bazy i `SECRET_KEY` – jest w `.gitignore`, nie udostępniaj go.
 Poniższe kroki ręczne opisują to samo środowisko „na piechotę” (różnica: Terraform tworzy własne VPC

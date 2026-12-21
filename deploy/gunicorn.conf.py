@@ -9,3 +9,4 @@ keepalive = 75  # dłużej niż idle timeout ALB
 accesslog = "-"
 errorlog = "-"
 forwarded_allow_ips = "*"  # za ALB
+control_socket_disable = True  # nieużywane; piaskownica nie daje zapisu poza /tmp

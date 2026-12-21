@@ -17,9 +17,35 @@ mock_provider "aws" {
     target = data.aws_iam_policy_document.app
     values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
   }
+  override_data {
+    target = data.aws_iam_policy_document.flow_assume
+    values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  override_data {
+    target = data.aws_iam_policy_document.lambda_assume
+    values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  override_data {
+    target = data.aws_iam_policy_document.flow
+    values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  override_data {
+    target = data.aws_iam_policy_document.logs_bucket
+    values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  override_data {
+    target = data.aws_iam_policy_document.media_tls_only
+    values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  override_data {
+    target = data.aws_iam_policy_document.ids
+    values = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
 }
 
 mock_provider "random" {}
+
+mock_provider "archive" {}
 
 # niezalezne od terraform.tfvars
 variables {
@@ -150,5 +176,85 @@ run "przekierowanie_domeny_glownej" {
   assert {
     condition     = aws_lb_listener_rule.redirect[0].action[0].redirect[0].host == "aaa.example.pl" && aws_lb_listener_rule.redirect[0].action[0].redirect[0].status_code == "HTTP_301"
     error_message = "Regula ma przekierowywac 301 na glowna domene."
+  }
+}
+
+run "zabezpieczenia_na_prezentacje" {
+  command = plan
+
+  variables {
+    domain_name  = "aaa.example.pl"
+    enable_https = true
+    enable_waf   = true
+    enable_ids   = true
+    hsts_seconds = 86400
+  }
+
+  assert {
+    condition     = length(aws_cloudfront_distribution.main) == 1 && length(aws_ssm_parameter.cdn_origin_secret) == 1
+    error_message = "CDN z naglowkiem X-Origin-Verify powinien powstac przy HTTPS."
+  }
+  assert {
+    condition     = length(aws_wafv2_web_acl_association.alb) == 1 && aws_wafv2_web_acl.main[0].scope == "REGIONAL"
+    error_message = "Regionalny WAF powinien byc przypiety do ALB."
+  }
+  assert {
+    condition     = aws_flow_log.vpc[0].traffic_type == "REJECT" && aws_lambda_function.ids[0].environment[0].variables["IP_SET_NAME"] != ""
+    error_message = "IDS ma czytac odrzucone polaczenia i zasilac liste blokad WAF."
+  }
+  assert {
+    condition     = aws_ssm_parameter.config["DJANGO_HSTS_SECONDS"].value == "86400"
+    error_message = "Zly parametr HSTS."
+  }
+}
+
+run "bez_waf_i_ids_domyslnie" {
+  command = plan
+
+  variables {
+    domain_name  = "aaa.example.pl"
+    enable_https = true
+  }
+
+  assert {
+    condition     = length(aws_wafv2_web_acl.main) == 0 && length(aws_flow_log.vpc) == 0 && length(aws_lambda_function.ids) == 0
+    error_message = "Platne WAF i IDS sa domyslnie wylaczone."
+  }
+}
+
+run "benchmark_cis_aws" {
+  command = plan
+
+  variables {
+    domain_name            = "aaa.example.pl"
+    enable_https           = true
+    db_deletion_protection = true
+  }
+
+  assert {
+    condition     = aws_cloudtrail.main.is_multi_region_trail && aws_cloudtrail.main.enable_log_file_validation
+    error_message = "CIS 4.1: CloudTrail we wszystkich regionach, z kontrola integralnosci logow."
+  }
+  assert {
+    condition     = aws_flow_log.audit.traffic_type == "REJECT" && aws_lb.main.access_logs[0].enabled
+    error_message = "CIS 4.7, 4.10: Flow Logs i dziennik dostepu ALB musza byc wlaczone."
+  }
+  assert {
+    condition     = aws_ebs_encryption_by_default.main.enabled && aws_s3_account_public_access_block.main.restrict_public_buckets
+    error_message = "CIS 6.1.1, 3.1.4: szyfrowanie EBS i blokada publicznego S3 na poziomie konta."
+  }
+  assert {
+    condition = alltrue([for port in [22, 3389] : anytrue([
+      for r in aws_default_network_acl.public.ingress : r.action == "deny" && r.from_port == port && r.cidr_block == "0.0.0.0/0"
+    ])])
+    error_message = "CIS 6.2: NACL ma blokowac SSH i RDP z internetu."
+  }
+  assert {
+    condition     = aws_db_instance.main.deletion_protection && contains([for p in aws_db_parameter_group.main.parameter : "${p.name}=${p.value}"], "rds.accepted_password_auth_method=scram")
+    error_message = "Baza: ochrona przed usunieciem i logowanie tylko SCRAM."
+  }
+  assert {
+    condition     = strcontains(aws_lb_listener.https[0].ssl_policy, "TLS13-1-2-Res")
+    error_message = "ALB ma przyjmowac tylko TLS 1.2/1.3 z szyframi AEAD."
   }
 }

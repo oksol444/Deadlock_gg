@@ -12,7 +12,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .forms import CommentForm, ForumPostForm, ForumReplyForm, RegisterForm
-from .models import (Build, BuildRating, Champion, Comment, ForumPost, ForumReply,
+from .models import (AuthEvent, Build, BuildRating, Champion, Comment, ForumPost, ForumReply,
                      Reaction, Summoner, UserProfile)
 
 CHAMPIONS_PER_PAGE = 15
@@ -274,7 +274,7 @@ def forum_list(request):
              .order_by('-created_at'))
     if query:
         posts = posts.filter(Q(title__icontains=query) | Q(content__icontains=query))
-    if champion_filter.isdigit():
+    if champion_filter.isdecimal():  # isdigit() przepuszcza np. "²"
         posts = posts.filter(champion_id=int(champion_filter))
 
     form = ForumPostForm()
@@ -413,7 +413,23 @@ def register_view(request):
         user = form.save()
         UserProfile.objects.get_or_create(user=user)
         login(request, user)
-        messages.success(request, f"Konto {user.username} zostało utworzone. Sesja ważna przez 14 dni.")
+        messages.success(request, f"Konto {user.username} zostało utworzone.")
         return redirect('index')
 
     return render(request, 'core/register.html', {'form': form})
+
+
+@login_required
+def account_security(request):
+    from .session_monitor import active_sessions, end_other_sessions
+    if request.method == 'POST':
+        ended = end_other_sessions(request)
+        messages.success(request, f"Zakończono inne sesje: {ended}.")
+        return redirect('account_security')
+    sessions = active_sessions(request.user)
+    events = AuthEvent.objects.filter(user=request.user)[:15]
+    return render(request, 'core/account_security.html', {
+        'sessions': sessions,
+        'events': events,
+        'current_key': request.session.session_key,
+    })

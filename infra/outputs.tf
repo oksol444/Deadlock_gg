@@ -72,3 +72,18 @@ output "create_admin_command" {
   description = "Konto administratora (Session Manager na serwerze)."
   value       = "sudo -u deadlock /opt/deadlock/app/deploy/run.sh manage createsuperuser"
 }
+
+output "cdn_url" {
+  description = "Adres strony przez CloudFront (CDN)."
+  value       = local.cdn_active ? "https://${aws_cloudfront_distribution.main[0].domain_name}" : null
+}
+
+output "waf_web_acl" {
+  description = "Nazwa reguly AWS WAF (gdy enable_waf)."
+  value       = local.waf_active ? aws_wafv2_web_acl.main[0].name : null
+}
+
+output "ids_lambda" {
+  description = "Funkcja IDS (gdy enable_ids)."
+  value       = local.ids_active ? aws_lambda_function.ids[0].function_name : null
+}

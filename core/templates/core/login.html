@@ -2,14 +2,14 @@
 {% extends 'core/base.html' %}
 {% block content %}
 <div class="card" style="max-width:460px; margin:2rem auto;">
-    <h2>Logowanie (Sesja ważna 14 dni)</h2>
+    <h2>Logowanie</h2>
     <form method="post" style="margin-top:1rem; display:grid; gap:0.8rem;">
         {% csrf_token %}
         {{ form.as_p }}
         <button type="submit" class="btn">Zaloguj się</button>
     </form>
     <p class="muted small" style="margin-top:0.8rem;">
-        Po 5 nieudanych próbach logowanie na to konto jest blokowane na 15 minut.
+        Po 5 nieudanych próbach logowanie na to konto jest blokowane na 15 minut. Sesja wygasa po 2 godzinach bezczynności.
     </p>
     <p class="muted small" style="margin-top:0.4rem;">
         Nie masz konta? <a href="{% url 'register' %}">Zarejestruj się</a>

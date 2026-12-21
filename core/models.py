@@ -359,3 +359,55 @@ class LoginAttempt(models.Model):
     def __str__(self):
         status = "OK" if self.successful else "BŁĄD"
         return f"{status} {self.username} z {self.ip_address} ({self.created_at:%Y-%m-%d %H:%M})"
+
+
+class AuthEvent(models.Model):
+    """Dziennik zdarzeń logowania (monitoring sesji)."""
+
+    LOGIN = 'login'
+    FAILED = 'failed'
+    LOCKED = 'locked'
+    LOGOUT = 'logout'
+    REVOKED = 'revoked'
+    KINDS = [
+        (LOGIN, 'Zalogowanie'),
+        (FAILED, 'Nieudane logowanie'),
+        (LOCKED, 'Próba przy blokadzie'),
+        (LOGOUT, 'Wylogowanie'),
+        (REVOKED, 'Zakończenie innych sesji'),
+    ]
+
+    user = models.ForeignKey(User, null=True, blank=True, on_delete=models.CASCADE, related_name='auth_events')
+    username = models.CharField(max_length=150, db_index=True, verbose_name="Login")
+    kind = models.CharField(max_length=10, choices=KINDS, verbose_name="Zdarzenie")
+    ip_address = models.GenericIPAddressField(null=True, blank=True, verbose_name="Adres IP")
+    user_agent = models.CharField(max_length=200, blank=True, verbose_name="Przeglądarka")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = "Zdarzenie logowania"
+        verbose_name_plural = "Zdarzenia logowania"
+
+    def __str__(self):
+        return f"{self.get_kind_display()} {self.username} z {self.ip_address}"
+
+
+class UserSession(models.Model):
+    """Sesja użytkownika: skąd i kiedy była aktywna."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='tracked_sessions')
+    session_key = models.CharField(max_length=40, unique=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True, verbose_name="Adres IP")
+    user_agent = models.CharField(max_length=200, blank=True, verbose_name="Przeglądarka")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Zalogowano")
+    last_seen = models.DateTimeField(default=timezone.now, verbose_name="Ostatnia aktywność")
+    ended_at = models.DateTimeField(null=True, blank=True, verbose_name="Zakończona")
+
+    class Meta:
+        ordering = ['-last_seen']
+        verbose_name = "Sesja użytkownika"
+        verbose_name_plural = "Sesje użytkowników"
+
+    def __str__(self):
+        return f"{self.user} z {self.ip_address}"

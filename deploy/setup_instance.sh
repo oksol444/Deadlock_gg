@@ -31,13 +31,22 @@ cd "$BASE/app"
 DJANGO_ENV=production DJANGO_SECRET_KEY=build-time-only-not-used-at-runtime \
     "$BASE/venv/bin/python" manage.py collectstatic --noinput
 
-chmod +x "$BASE/app/deploy/run.sh"
-chown -R deadlock:deadlock "$BASE"
+echo "==> Certyfikaty RDS (aplikacja sprawdza, czy łączy się z prawdziwą bazą)"
+curl -fsS --retry 5 -o "$BASE/rds-ca.pem" https://truststore.pki.rds.amazonaws.com/eu-north-1/eu-north-1-bundle.pem
+grep -q 'BEGIN CERTIFICATE' "$BASE/rds-ca.pem"
+
+chmod +x "$BASE/app/deploy/"*.sh
+# kod należy do roota: przejęta aplikacja nie podmieni własnych plików
+chown -R root:root "$BASE"
+chmod -R u=rwX,go=rX "$BASE"
 
 echo "==> Usługi systemd"
 cp "$BASE/app/deploy/systemd/"deadlock*.service "$BASE/app/deploy/systemd/"deadlock*.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable deadlock.service deadlock-sync.timer
+
+echo "==> Utwardzenie systemu (CIS / DISA STIG)"
+bash "$BASE/app/deploy/hardening.sh"
 
 echo
 echo "Gotowe. Usługa startuje automatycznie przy uruchomieniu instancji."
